@@ -1370,3 +1370,135 @@ footer {
     }
 }
 
+
+/* VERSION 1.5.1 - MOBILE FIX */
+
+.analytics-page {
+    width: 100%;
+    max-width: 960px;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    box-sizing: border-box;
+}
+
+.analytics-page > .panel,
+.app:not(.login-page) .analytics-page .analysis-panel {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+    box-sizing: border-box;
+}
+
+.analytics-page .analysis-grid,
+.analytics-page .analysis-box,
+.analytics-page .analysis-trend,
+.analytics-page .analysis-filters,
+.analytics-page .analysis-stats {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.analytics-page .paired-scroll {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: auto;
+}
+
+.app:not(.login-page) main {
+    min-width: 0;
+    touch-action: auto;
+}
+
+.analytics-page .analysis-comparison {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.analytics-page .analysis-comparison strong {
+    overflow-wrap: anywhere;
+    text-align: right;
+}
+
+@media (max-width: 600px) {
+
+    .analytics-page {
+        gap: 18px;
+    }
+
+    .analytics-page > .panel {
+        padding: 16px;
+        border-radius: 16px;
+    }
+
+    .analytics-page h2,
+    .analytics-page .analysis-heading h2 {
+        font-size: 21px;
+        line-height: 1.3;
+    }
+
+    .analytics-page .analysis-filters {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+
+    .analytics-page .analysis-filters select {
+        min-height: 44px;
+        font-size: 14px;
+    }
+
+    .analytics-page .period-picker {
+        grid-column: 1 / -1;
+        min-width: 0;
+    }
+
+    .analytics-page .analysis-donut {
+        width: min(230px, 85%);
+        margin: 24px auto;
+    }
+
+    .analytics-page .analysis-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .analytics-page .category-breakdown > div {
+        grid-template-columns: 10px minmax(0, 1fr) auto 40px;
+        gap: 6px;
+        font-size: 12px;
+    }
+
+    .analytics-page .category-breakdown span,
+    .analytics-page .category-breakdown strong {
+        overflow-wrap: anywhere;
+    }
+
+    .analytics-page .analysis-box {
+        padding: 14px;
+    }
+
+    .analytics-page .analysis-comparison {
+        font-size: 13px;
+    }
+
+    .analytics-page .spending-change {
+        padding: 14px;
+    }
+
+    .analytics-page .spending-change strong {
+        font-size: 26px;
+    }
+
+    .analytics-page .paired-bars {
+        height: 160px;
+    }
+
+    .analytics-page .analysis-muted {
+        font-size: 12px;
+        line-height: 1.5;
+    }
+}
+
