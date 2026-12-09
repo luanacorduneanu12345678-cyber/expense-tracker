@@ -86,6 +86,138 @@ function periodBounds(anchor: string, period: Period): [string, string] {
   if (period === "Yearly") return [`${y}-01-01`, `${y}-12-31`];
   return [anchor, anchor];
 }
+function CategoryAnalysis({ expenses }: { expenses: Expense[] }) {
+  const [currency, setCurrency] = useState<Currency>("RON");
+  const [period, setPeriod] = useState<Period>("Monthly");
+  const [anchor, setAnchor] = useState(getToday);
+  const [start, end] = periodBounds(anchor, period);
+
+  const rows = expenses.filter(e =>
+    e.currency === currency && e.date >= start && e.date <= end
+  );
+
+  const total = rows.reduce((sum, e) => sum + e.amount, 0);
+  const grouped = new Map<string, number>();
+
+  rows.forEach(e => {
+    grouped.set(e.category, (grouped.get(e.category) ?? 0) + e.amount);
+  });
+
+  const colors = [
+    "#38bdf8", "#a78bfa", "#34d399",
+    "#fbbf24", "#fb7185", "#60a5fa",
+    "#f97316", "#2dd4bf", "#94a3b8"
+  ];
+
+  let offset = 0;
+
+  const parts = [...grouped]
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, value], i) => {
+      const from = offset;
+      offset += value / total * 100;
+      return {
+        name, value, from, to: offset,
+        color: colors[i % colors.length]
+      };
+    });
+
+  const gradient = parts.map(p =>
+    `${p.color} ${p.from}% ${p.to}%`
+  ).join(",");
+
+  function move(direction: number) {
+    setAnchor(direction < 0
+      ? shiftDay(start, -1)
+      : shiftDay(end, 1));
+  }
+
+  const formatDate = (value: string) =>
+    new Date(value + "T00:00:00Z").toLocaleDateString("en-GB", {
+      day: "numeric", month: "short", year: "numeric",
+      timeZone: "UTC"
+    });
+
+  const label = period === "Yearly"
+    ? start.slice(0, 4)
+    : period === "Monthly"
+      ? new Date(start + "T00:00:00Z").toLocaleDateString("en-GB", {
+          month: "long", year: "numeric", timeZone: "UTC"
+        })
+      : `${formatDate(start)} - ${formatDate(end)}`;
+
+  return <section className="panel category-analysis-panel">
+    <h2>Spending by Category</h2>
+
+    <div className="analysis-filters">
+      <label>Currency
+        <select value={currency}
+          onChange={e => setCurrency(e.target.value as Currency)}>
+          {currencies.map(c => <option key={c}>{c}</option>)}
+        </select>
+      </label>
+
+      <label>Period
+        <select value={period}
+          onChange={e => setPeriod(e.target.value as Period)}>
+          <option value="Weekly">Week</option>
+          <option value="Monthly">Month</option>
+          <option value="Yearly">Year</option>
+        </select>
+      </label>
+    </div>
+
+    <div className="period-navigation category-period">
+      <button type="button" aria-label="Previous period"
+        onClick={() => move(-1)}>{"<"}</button>
+      <strong>{label}</strong>
+      <button type="button" aria-label="Next period"
+        onClick={() => move(1)}>{">"}</button>
+    </div>
+
+    {period === "Monthly" && <input
+      className="category-month-picker"
+      type="month"
+      aria-label="Select month"
+      value={anchor.slice(0, 7)}
+      onChange={e => {
+        if (/^\d{4}-\d{2}$/.test(e.target.value)) {
+          setAnchor(e.target.value + "-01");
+        }
+      }}
+    />}
+
+    {parts.length > 0 ? <>
+      <div className="analysis-donut"
+        role="img"
+        aria-label="Spending by category"
+        style={{ background: `conic-gradient(${gradient})` }}>
+        <span>{formatMoney(total, currency)}</span>
+      </div>
+
+      <div className="category-breakdown">
+        {parts.map(p => <div key={p.name}>
+          <i style={{ background: p.color }} />
+          <span>{p.name}</span>
+          <strong>{formatMoney(p.value, currency)}</strong>
+          <small>{(p.value / total * 100).toFixed(1)}%</small>
+        </div>)}
+      </div>
+    </> : <p className="empty">No expenses in this period.</p>}
+
+    <div className="analysis-stats category-summary">
+      <div>
+        <small>Total Expenses</small>
+        <strong>{formatMoney(total, currency)}</strong>
+      </div>
+      <div>
+        <small>Top Spending Category</small>
+        <strong>{parts[0]?.name ?? "None"}</strong>
+      </div>
+    </div>
+  </section>;
+}
+
 function ExpenseAnalysis({ expenses, onClose }: { expenses: Expense[]; onClose: () => void }) {
   const [currency, setCurrency] = useState<Currency>("RON");
   const [period, setPeriod] = useState<Period>("Monthly");
@@ -142,10 +274,10 @@ function ExpenseAnalysis({ expenses, onClose }: { expenses: Expense[]; onClose: 
   const changeLabel = prior === 0 ? "No previous expenses" : delta > 0 ? "Spending increased" : delta < 0 ? "Spending decreased" : "No change";
   function changePeriod(p: Period) { setPeriod(p); setSelectedCategory(null); setCompareAnchor(shiftDay(periodBounds(anchor,p)[0],-1)); }
   return <section className="panel analysis-panel" id="expense-analysis">
-    <div className="analysis-heading"><div><h2>Expense Analysis</h2><p>Understand where your money goes.</p></div><button type="button" onClick={onClose}>Close analysis</button></div>
+    <div className="analysis-heading"><div><h2>Expense Comparison</h2><p>Compare your spending across two periods.</p></div><button hidden type="button" onClick={onClose}>Close analysis</button></div>
     <div className="analysis-filters">
       <label>Currency<select value={currency} onChange={e=>{setCurrency(e.target.value as Currency);setSelectedCategory(null);}}>{currencies.map(c=><option key={c}>{c}</option>)}</select></label>
-      <label>Period<select value={period} onChange={e=>changePeriod(e.target.value as Period)}>{["Weekly","Monthly","Yearly"].map(p=><option key={p} value={p}>{p==="Weekly"?"Week":p==="Monthly"?"Month":"Year"}</option>)}</select></label>
+      <label>Comparison<select value={period} onChange={e=>changePeriod(e.target.value as Period)}>{["Weekly","Monthly","Yearly"].map(p=><option key={p} value={p}>{p==="Weekly"?"Weekly":p==="Monthly"?"Monthly":"Yearly"}</option>)}</select></label>
       {periodPicker("Selected period",start,choosePeriod)}
       {periodPicker("Compare with",prevStart,setCompareAnchor)}
     </div>
@@ -206,8 +338,398 @@ function ExpenseEditor({ expense, uid }: { expense: Expense; uid: string }) {
   </form> : <button type="button" className="edit-category-button" onClick={() => { setDraft(expense); setAmount(String(expense.amount)); setError(""); setEditing(true); }}>Edit</button>;
 }
 
+function SpendingCalendar({
+  expenses, uid, onDelete
+}: {
+  expenses: Expense[];
+  uid: string;
+  onDelete: (id: string) => void;
+}) {
+  const [month, setMonth] = useState(getToday().slice(0, 7));
+  const [selectedDay, setSelectedDay] = useState(getToday);
+  const [dayOpen, setDayOpen] = useState(false);
+  const [heatCurrency, setHeatCurrency] = useState<Currency>("RON");
+
+  const year = Number(month.slice(0, 4));
+  const monthNumber = Number(month.slice(5, 7));
+  const first = new Date(Date.UTC(year, monthNumber - 1, 1));
+  const offset = (first.getUTCDay() + 6) % 7;
+  const days = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+
+  const monthRows = expenses.filter(e => e.date.startsWith(month));
+  const totals = getTotals(monthRows);
+
+  const dailyAmounts = Array.from({ length: days }, (_, i) => {
+    const key = `${month}-${String(i + 1).padStart(2, "0")}`;
+    return monthRows
+      .filter(e => e.date === key && e.currency === heatCurrency)
+      .reduce((sum, e) => sum + e.amount, 0);
+  });
+
+  const maximum = Math.max(0, ...dailyAmounts);
+  const selectedRows = expenses.filter(e => e.date === selectedDay);
+  const selectedTotals = getTotals(selectedRows);
+
+  function chooseMonth(value: string) {
+    if (!/^\d{4}-\d{2}$/.test(value)) return;
+    setMonth(value);
+    setSelectedDay(value === getToday().slice(0, 7)
+      ? getToday() : `${value}-01`);
+  }
+
+  function moveMonth(direction: number) {
+    const next = new Date(Date.UTC(year, monthNumber - 1 + direction, 1));
+    chooseMonth(dateKey(next).slice(0, 7));
+  }
+
+  const monthLabel = first.toLocaleDateString("en-GB", {
+    month: "long", year: "numeric", timeZone: "UTC"
+  });
+
+  const dayLabel = new Date(selectedDay + "T00:00:00Z")
+    .toLocaleDateString("en-GB", {
+      weekday: "long", day: "numeric", month: "long",
+      year: "numeric", timeZone: "UTC"
+    });
+
+  return <section className="calendar-page">
+    <div className="panel calendar-panel">
+      <h2>Spending Calendar</h2>
+
+      <div className="calendar-toolbar">
+        <button type="button" aria-label="Previous month"
+          onClick={() => moveMonth(-1)}>{"<"}</button>
+        <strong>{monthLabel}</strong>
+        <button type="button" aria-label="Next month"
+          onClick={() => moveMonth(1)}>{">"}</button>
+      </div>
+
+      <div className="calendar-controls">
+        <input type="month" aria-label="Select month"
+          value={month} onChange={e => chooseMonth(e.target.value)} />
+        <select aria-label="Calendar currency" value={heatCurrency}
+          onChange={e => setHeatCurrency(e.target.value as Currency)}>
+          <option value="RON">RON</option>
+          <option value="EUR">EUR</option>
+        </select>
+      </div>
+
+      <div className="calendar-grid">
+        {["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(day =>
+          <span className="calendar-weekday" key={day}>{day}</span>
+        )}
+
+        {Array.from({ length: offset }, (_, i) =>
+          <span key={`blank-${i}`} />
+        )}
+
+        {dailyAmounts.map((value, i) => {
+          const key = `${month}-${String(i + 1).padStart(2, "0")}`;
+          const intensity = value === 0 || maximum === 0
+            ? 0 : Math.round(12 + 76 * value / maximum);
+
+          return <button type="button" key={key}
+            className={`calendar-day ${selectedDay === key ? "selected" : ""} ${key === getToday() ? "current-day" : ""}`}
+            aria-pressed={selectedDay === key}
+            aria-label={`${key}: ${formatMoney(value, heatCurrency)}`}
+            style={{
+              background: `color-mix(in srgb, var(--accent) ${intensity}%, var(--bg-input))`,
+              color: intensity > 55 ? "var(--bg-primary)" : "var(--text-primary)"
+            }}
+            onClick={() => setSelectedDay(key)}>
+            <strong>{i + 1}</strong>
+            {value > 0 && <small>{new Intl.NumberFormat("en-GB", {
+              notation: "compact", maximumFractionDigits: 1
+            }).format(value)}</small>}
+          </button>;
+        })}
+      </div>
+
+      <div className="heatmap-legend">
+        <span>Less</span>
+        {[0, 20, 40, 60, 88].map(level =>
+          <i key={level} style={{
+            background: `color-mix(in srgb, var(--accent) ${level}%, var(--bg-input))`
+          }} />
+        )}
+        <span>More</span>
+      </div>
+    </div>
+
+    <div className="panel calendar-summary">
+      <h2>Monthly Spending</h2>
+      <div className="currency-totals">
+        <span>{formatMoney(totals.RON, "RON")}</span>
+        <span>{formatMoney(totals.EUR, "EUR")}</span>
+      </div>
+      <p className="analysis-muted">{monthRows.length} transactions</p>
+    </div>
+
+    <div className="panel">
+              <button type="button" className="day-toggle"
+          aria-expanded={dayOpen}
+          onClick={() => setDayOpen(v => !v)}>
+          <strong>{dayLabel}</strong>
+          <span>{dayOpen ? "Hide" : "Show"}</span>
+        </button>
+      <div className="currency-totals">
+        <span>{formatMoney(selectedTotals.RON, "RON")}</span>
+        <span>{formatMoney(selectedTotals.EUR, "EUR")}</span>
+      </div>
+      <p className="analysis-muted">{selectedRows.length} transactions</p>
+
+      <div className="expense-list" hidden={!dayOpen}>
+        {selectedRows.length === 0 &&
+          <p className="empty">No expenses on this day.</p>}
+
+        {selectedRows.map(expense =>
+          <div className="expense-item" key={expense.id}>
+            <div>
+              <strong>{expense.category}</strong>
+              <p>{expense.description || "No description"}</p>
+              <ExpenseEditor expense={expense} uid={uid} />
+            </div>
+            <div className="expense-actions">
+              <strong>{formatMoney(expense.amount, expense.currency)}</strong>
+              <button type="button" className="delete-button"
+                onClick={() => onDelete(expense.id)}>Delete</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  </section>;
+}
+
+const appShareUrl = "https://luanacorduneanu12345678-cyber.github.io/expense-tracker/";
+
+function AdvancedSettings({
+  expenses, ready, defaultCurrency, onCurrencyChange
+}: {
+  expenses: Expense[];
+  ready: boolean;
+  defaultCurrency: Currency;
+  onCurrencyChange: (currency: Currency) => void;
+}) {
+  const [message, setMessage] = useState("");
+
+  function downloadFile(content: string, type: string, extension: string) {
+    const blob = new Blob([content], { type });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `expense-tracker-${getToday()}.${extension}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setMessage("Export completed.");
+  }
+
+  function exportJSON() {
+    if (!ready) return;
+    downloadFile(
+      JSON.stringify({
+        exportedAt: new Date().toISOString(),
+        expenses
+      }, null, 2),
+      "application/json",
+      "json"
+    );
+  }
+
+  function exportCSV() {
+    if (!ready) return;
+
+    const escape = (value: string | number) => {
+      let text = String(value);
+      if (typeof value === "string" && /^[\s]*[=+\-@\t\r]/.test(text)) {
+        text = "'" + text;
+      }
+      return `"${text.replace(/"/g, '""')}"`;
+    };
+
+    const rows = [
+      ["Date", "Amount", "Currency", "Category", "Description", "ID"],
+      ...[...expenses]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .map(e => [
+          e.date, e.amount, e.currency,
+          e.category, e.description, e.id
+        ])
+    ];
+
+    downloadFile(
+      "\uFEFF" + rows.map(row => row.map(escape).join(",")).join("\r\n"),
+      "text/csv;charset=utf-8",
+      "csv"
+    );
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(appShareUrl);
+      setMessage("App link copied.");
+    } catch {
+      window.prompt("Copy the app link:", appShareUrl);
+    }
+  }
+
+  async function shareApp() {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: "Expense Tracker",
+          text: "Track your daily expenses.",
+          url: appShareUrl
+        });
+      } catch (error) {
+        if (!(error instanceof Error && error.name === "AbortError")) {
+          await copyLink();
+        }
+      }
+    } else {
+      await copyLink();
+    }
+  }
+
+  async function shareInstagram() {
+    await copyLink();
+    setMessage("Paste the app link into an Instagram message or story link sticker.");
+  }
+
+  return <>
+    <div className="settings-section">
+      <h3>Currency</h3>
+      <p>Your last selected currency is remembered automatically.</p>
+      <select className="settings-select"
+        aria-label="Currency"
+        value={defaultCurrency}
+        onChange={e => onCurrencyChange(e.target.value as Currency)}>
+        <option value="RON">RON - Romanian Leu</option>
+        <option value="EUR">EUR - Euro</option>
+      </select>
+    </div>
+
+    <div className="settings-section">
+      <h3>Export Expenses</h3>
+      <p>Download all your recorded expenses.</p>
+      <p>{ready ? `${expenses.length} transactions available` : "Expenses are not ready."}</p>
+
+      <div className="settings-actions">
+        <button className="redesign-button" type="button"
+          disabled={!ready} onClick={exportCSV}>
+          Export CSV
+        </button>
+        <button className="redesign-button" type="button"
+          disabled={!ready} onClick={exportJSON}>
+          Export JSON
+        </button>
+      </div>
+    </div>
+
+    <div className="settings-section">
+      <h3>Share App</h3>
+      <p>Share Expense Tracker with friends.</p>
+
+      <button className="redesign-button" type="button"
+        onClick={() => void shareApp()}>
+        Share App
+      </button>
+
+      <div className="share-grid">
+        <a className="redesign-button"
+          href={`https://wa.me/?text=${encodeURIComponent("Expense Tracker: " + appShareUrl)}`}
+          target="_blank" rel="noopener noreferrer">
+          WhatsApp
+        </a>
+
+        <a className="redesign-button"
+          href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(appShareUrl)}`}
+          target="_blank" rel="noopener noreferrer">
+          Facebook
+        </a>
+
+        <button className="redesign-button" type="button"
+          onClick={() => void shareInstagram()}>
+          Instagram
+        </button>
+
+        <button className="redesign-button" type="button"
+          onClick={() => void copyLink()}>
+          Copy Link
+        </button>
+      </div>
+
+      {message && <p role="status" className="settings-message">
+        {message}
+      </p>}
+    </div>
+  </>;
+}
+
 function App() {
-  const [analysisOpen, setAnalysisOpen] = useState(false);
+  const [page, setPage] = useState<"Home" | "Calendar" | "Analytics" | "Settings">("Home");
+const [todayOpen, setTodayOpen] = useState(false);
+
+  useEffect(() => {
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+
+    const pages = ["Home", "Calendar", "Analytics", "Settings"] as const;
+
+    function start(event: TouchEvent) {
+      tracking = false;
+      if (event.touches.length !== 1) return;
+
+      const target = event.target as Element | null;
+
+      if (target?.closest("input, select, textarea, button, a, .paired-scroll, .category-editor")) return;
+
+      startX = event.touches[0].clientX;
+      startY = event.touches[0].clientY;
+      tracking = true;
+    }
+
+    function end(event: TouchEvent) {
+      if (!tracking || !event.changedTouches.length) return;
+      tracking = false;
+
+      const dx = event.changedTouches[0].clientX - startX;
+      const dy = event.changedTouches[0].clientY - startY;
+
+      if (Math.abs(dx) < 80 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+
+      setPage(current => {
+        const index = pages.indexOf(current);
+        const next = index + (dx < 0 ? 1 : -1);
+        return pages[Math.max(0, Math.min(3, next))];
+      });
+
+      setTodayOpen(false);
+      window.scrollTo(0, 0);
+    }
+
+    function cancel() {
+      tracking = false;
+    }
+
+    window.addEventListener("touchstart", start, { passive: true });
+    window.addEventListener("touchend", end, { passive: true });
+    window.addEventListener("touchcancel", cancel);
+
+    return () => {
+      window.removeEventListener("touchstart", start);
+      window.removeEventListener("touchend", end);
+      window.removeEventListener("touchcancel", cancel);
+    };
+  }, []);
+const analysisOpen = page === "Analytics";
+const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
+  const next = typeof value === "function" ? value(analysisOpen) : value;
+  setPage(next ? "Analytics" : "Home");
+};
   // FIREBASE AUTHENTICATION
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -235,6 +757,8 @@ function App() {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
+      setPage("Home");
+      setTodayOpen(false);
       setAuthReady(true);
     });
 
@@ -314,7 +838,21 @@ function App() {
   // FORM
 
   const [amount, setAmount] = useState("");
-  const [currency, setCurrency] = useState<Currency>("RON");
+  const [defaultCurrency, setDefaultCurrency] = useState<Currency>(() =>
+    localStorage.getItem("expense-default-currency") === "EUR" ? "EUR" : "RON"
+  );
+  const [currency, setCurrency] = useState<Currency>(defaultCurrency);
+
+  useEffect(() => {
+    localStorage.setItem("expense-default-currency", currency);
+    setDefaultCurrency(currency);
+  }, [currency]);
+
+  function changeDefaultCurrency(value: Currency) {
+    setDefaultCurrency(value);
+    setCurrency(value);
+    localStorage.setItem("expense-default-currency", value);
+  }
   const [category, setCategory] = useState(categories[0]);
   const [description, setDescription] = useState("");
   const [date, setDate] = useState(getToday());
@@ -448,7 +986,7 @@ function App() {
 
       <header className="header">
         <h1>Expense Tracker</h1>
-        <div className="auth-control">
+        <div className="auth-control" hidden={!!user}>
           {!authReady ? (
             <span>Checking authentication...</span>
           ) : user ? (
@@ -482,7 +1020,7 @@ function App() {
           )}
           {authError && <p role="alert">{authError}</p>}
         </div>
-        {(user || !authReady) && themeControl}
+        {!authReady && themeControl}
       </header>
 
       <main>
@@ -492,7 +1030,7 @@ function App() {
         {/* DASHBOARD */}
 
         {user && expensesReady && <>
-        <section className="dashboard">
+        <section className="dashboard" hidden>
 
           <div className="stat-card">
             <p>Today's Expenses</p>
@@ -517,16 +1055,24 @@ function App() {
 
         </section>
 
-        {analysisOpen && <ExpenseAnalysis key={user.uid} expenses={expenses} onClose={() => setAnalysisOpen(false)} />}
+                {analysisOpen && <div className="analytics-page">
+          <CategoryAnalysis expenses={expenses} />
+          <ExpenseAnalysis key={user.uid} expenses={expenses}
+            onClose={() => setAnalysisOpen(false)} />
+        </div>}
 
         {/* MAIN CONTENT */}
 
-        <section className="content-grid">
+        <section className="content-grid redesign-content" hidden={page !== "Home"}>
 
           {/* ADD EXPENSE */}
 
-          <div className="panel">
+          <div className="panel" hidden={page !== "Home"}>
             <h2>Add Expense</h2>
+            <p className="home-date">{new Date().toLocaleDateString("en-GB", {
+              weekday: "long", day: "numeric",
+              month: "long", year: "numeric"
+            })}</p>
 
             <form onSubmit={addExpense}>
 
@@ -603,7 +1149,7 @@ function App() {
 
           {/* EXPENSE HISTORY */}
 
-          <div className="panel">
+          <div className="panel" hidden={page !== "Calendar"}>
 
             <div className="history-header">
               <h2>Expense History</h2>
@@ -669,9 +1215,108 @@ function App() {
 
         </section>
         </>}
+                      {user && expensesReady && page === "Calendar" && (
+          <SpendingCalendar
+            key={user.uid}
+            expenses={expenses}
+            uid={user.uid}
+            onDelete={deleteExpense}
+          />
+        )}
+
+        {user && expensesReady && page === "Home" && (
+          <section className="panel today-panel">
+            <h2>Today's Spending</h2>
+            {renderTotals(todayTotals)}
+            <button className="redesign-button" type="button"
+              aria-expanded={todayOpen}
+              onClick={() => setTodayOpen(!todayOpen)}>
+              Today's Transactions ({todayExpenses.length})
+              {todayOpen ? " - Hide" : " - Show"}
+            </button>
+            {todayOpen && <div className="expense-list">
+              {todayExpenses.length === 0 && <p className="empty">No expenses today.</p>}
+              {todayExpenses.map(expense => (
+                <div className="expense-item" key={expense.id}>
+                  <div>
+                    <strong>{expense.category}</strong>
+                    <p>{expense.description || "No description"}</p>
+                    <ExpenseEditor expense={expense} uid={user.uid} />
+                  </div>
+                  <div className="expense-actions">
+                    <strong>{formatMoney(expense.amount, expense.currency)}</strong>
+                    <button className="delete-button" type="button"
+                      onClick={() => deleteExpense(expense.id)}>Delete</button>
+                  </div>
+                </div>
+              ))}
+            </div>}
+          </section>
+        )}
+
+        {user && page === "Settings" && (
+          <section className="panel settings-panel">
+            <h2>Settings</h2>
+            <div className="settings-section">
+              <h3>Account</h3>
+              <p>{user.displayName || "Name not provided"}</p>
+              <p>{user.email}</p>
+            </div>
+            <div className="settings-section">
+              <h3>Appearance</h3>
+              {themeControl}
+            </div>
+            <AdvancedSettings
+              expenses={expenses}
+              ready={expensesReady && !syncError}
+              defaultCurrency={defaultCurrency}
+              onCurrencyChange={changeDefaultCurrency}
+            />
+            <div className="settings-section">
+              <button className="redesign-button" type="button"
+                onClick={async () => {
+                  await signOut(auth);
+                  setPage("Home");
+                  setTodayOpen(false);
+                }}>Sign Out</button>
+            </div>
+          </section>
+        )}
       </main>
 
-      <footer>
+      {user && (
+        <nav className="bottom-navigation" aria-label="Main navigation">
+          {(["Home", "Calendar", "Analytics", "Settings"] as const).map(item => (
+            <button key={item} type="button"
+              className={page === item ? "active" : ""}
+              aria-current={page === item ? "page" : undefined}
+              onClick={() => {
+                setPage(item);
+                setTodayOpen(false);
+                window.scrollTo(0, 0);
+              }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"
+                aria-hidden="true">
+                {item === "Home" && <path d="M3 10L12 3L21 10V21H15V14H9V21H3Z" />}
+                {item === "Calendar" && <>
+                  <rect x="3" y="5" width="18" height="16" rx="2" />
+                  <path d="M7 3V7M17 3V7M3 10H21M7 14H9M12 14H14M17 14H19M7 18H9M12 18H14" />
+                </>}
+                {item === "Analytics" && <path d="M3 3V21H21M7 17V12M12 17V7M17 17V4" />}
+                {item === "Settings" && <>
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M12 2V5M12 19V22M2 12H5M19 12H22M5 5L7 7M17 17L19 19M5 19L7 17M17 7L19 5" />
+                  <circle cx="12" cy="12" r="7" />
+                </>}
+              </svg>
+              <span>{item}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+
+      <footer hidden={!!user}>
         Expense Tracker • Version 1.4.5 • Multi-Currency
       </footer>
 
