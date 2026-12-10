@@ -672,6 +672,33 @@ function App() {
   const [page, setPage] = useState<"Home" | "Calendar" | "Analytics" | "Settings">("Home");
 const [todayOpen, setTodayOpen] = useState(false);
 
+  const [saveNotificationsEnabled, setSaveNotificationsEnabled] =
+    useState(() => localStorage.getItem("expense-save-notifications") !== "off");
+
+  const [successNotice, setSuccessNotice] = useState<string | null>(null);
+
+  function changeSaveNotifications(enabled: boolean) {
+    setSaveNotificationsEnabled(enabled);
+    localStorage.setItem(
+      "expense-save-notifications",
+      enabled ? "on" : "off"
+    );
+
+    if (!enabled) {
+      setSuccessNotice(null);
+    }
+  }
+
+  useEffect(() => {
+    if (!successNotice) return;
+
+    const timer = window.setTimeout(() => {
+      setSuccessNotice(null);
+    }, 3000);
+
+    return () => window.clearTimeout(timer);
+  }, [successNotice]);
+
   useEffect(() => {
     let startX = 0;
     let startY = 0;
@@ -757,6 +784,7 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
+      setSuccessNotice(null);
       setPage("Home");
       setTodayOpen(false);
       setAuthReady(true);
@@ -895,6 +923,10 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
       console.error(error);
       alert("Unable to save the expense. Please try again.");
       return;
+    }
+
+    if (saveNotificationsEnabled && auth.currentUser?.uid === user.uid) {
+      setSuccessNotice(newExpense.id);
     }
 
     setAmount("");
@@ -1266,6 +1298,28 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
               <h3>Appearance</h3>
               {themeControl}
             </div>
+            <div className="settings-section">
+              <h3>Notifications</h3>
+
+              <label className="save-notification-toggle">
+                <span>
+                  <strong>Expense saved confirmation</strong>
+                  <small>Show a message after saving an expense.</small>
+                </span>
+
+                <span className="notification-switch-control">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    aria-label="Expense saved confirmation"
+                    checked={saveNotificationsEnabled}
+                    onChange={e => changeSaveNotifications(e.target.checked)}
+                  />
+                  <span>{saveNotificationsEnabled ? "On" : "Off"}</span>
+                </span>
+              </label>
+            </div>
+
             <AdvancedSettings
               expenses={expenses}
               ready={expensesReady && !syncError}
@@ -1315,6 +1369,29 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
           ))}
         </nav>
       )}
+
+      <div className="save-toast-region"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true">
+
+        {user && saveNotificationsEnabled && successNotice && (
+          <div className="save-toast" key={successNotice}>
+            <svg viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M8 12l3 3 5-6" />
+            </svg>
+
+            <span>Expense saved successfully</span>
+          </div>
+        )}
+      </div>
 
       <footer hidden={!!user}>
         Expense Tracker • Version 1.4.5 • Multi-Currency
