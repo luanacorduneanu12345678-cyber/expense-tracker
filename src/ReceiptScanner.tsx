@@ -2,6 +2,71 @@ import { useState, useRef, useEffect } from "react";
 import { parseReceipt, type Receipt } from "./receipt";
 import "./ReceiptScanner.css";
 
+async function enhanceReceipt(file: File) {
+
+  const bitmap = await createImageBitmap(file);
+
+  try {
+    const scale = Math.min(
+      2,
+      3000 / Math.max(bitmap.width, bitmap.height)
+    );
+
+    const canvas = document.createElement("canvas");
+
+    canvas.width = Math.max(
+      1, Math.round(bitmap.width * scale)
+    );
+
+    canvas.height = Math.max(
+      1, Math.round(bitmap.height * scale)
+    );
+
+    const ctx = canvas.getContext("2d");
+
+    if (!ctx) return file;
+
+    ctx.drawImage(
+      bitmap,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
+
+    const image = ctx.getImageData(
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
+
+    for (let i = 0; i < image.data.length; i += 4) {
+
+      const gray =
+        image.data[i] * 0.299 +
+        image.data[i + 1] * 0.587 +
+        image.data[i + 2] * 0.114;
+
+      const contrast = Math.max(
+        0,
+        Math.min(255, (gray - 128) * 1.7 + 128)
+      );
+
+      image.data[i] = contrast;
+      image.data[i + 1] = contrast;
+      image.data[i + 2] = contrast;
+    }
+
+    ctx.putImageData(image, 0, 0);
+
+    return canvas;
+
+  } finally {
+    bitmap.close();
+  }
+}
+
 type Props = {
   onApply: (receipt: Receipt) => void;
 };
@@ -73,14 +138,41 @@ export default function ReceiptScanner({ onApply }: Props) {
 
         if (!mounted.current) return;
 
-        if (!data.text.trim()) {
-          setError("No readable text found. Try a clearer photo.");
+        let recognized = data.text;
+        let parsed = parseReceipt(recognized);
+
+        if (!parsed.amount || !parsed.merchant) {
+
+          setStatus("Improving image quality...");
+
+          try {
+            const enhanced = await enhanceReceipt(file);
+
+            if (!mounted.current) return;
+
+            const retry = await worker.recognize(enhanced);
+
+            if (!mounted.current) return;
+
+            recognized += "\n" + retry.data.text;
+
+            parsed = parseReceipt(recognized);
+
+          } catch (retryError) {
+            console.warn("Enhanced scan failed", retryError);
+          }
+        }
+
+        if (!recognized.trim()) {
+          setError(
+            "No readable text found. Try a clearer photo."
+          );
           setStatus("");
           return;
         }
 
-        setRawText(data.text);
-        setResult(parseReceipt(data.text));
+        setRawText(recognized);
+        setResult(parsed);
         setStatus("Review the detected details.");
       } finally {
         await worker.terminate();

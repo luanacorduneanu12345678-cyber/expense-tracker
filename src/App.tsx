@@ -1219,9 +1219,7 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
                             setCurrency(receipt.currency);
                           }
 
-                          if (receipt.merchant) {
-                            setDescription(receipt.merchant);
-                          }
+                          setDescription(receipt.merchant);
 
                           setEntryMode("review");
                         }}
