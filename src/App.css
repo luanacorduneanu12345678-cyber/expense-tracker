@@ -1810,3 +1810,269 @@ footer {
     font-size: 13px;
   }
 }
+
+
+/* SHARED POCKETS */
+
+.bottom-navigation {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.pockets-page {
+  max-width: 760px;
+  margin: 0 auto;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.pockets-page form .redesign-button {
+  margin-top: 12px;
+}
+
+.pocket-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.pocket-list-heading h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pocket-caption {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.pocket-small-button {
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-input);
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pocket-qr {
+  display: flex;
+  justify-content: center;
+  margin: 20px auto;
+}
+
+.pocket-qr canvas {
+  max-width: 100%;
+  height: auto !important;
+  border-radius: 10px;
+}
+
+.pocket-invitation {
+  text-align: center;
+}
+
+.pocket-invite-link {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+}
+
+.pocket-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.pocket-members {
+  margin-top: 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.pocket-members summary {
+  cursor: pointer;
+}
+
+.pocket-member {
+  padding: 12px 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.pocket-notice {
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  color: var(--accent);
+  background: var(--bg-secondary);
+}
+
+@media (max-width: 400px) {
+  .bottom-navigation button {
+    font-size: 10px;
+    padding: 6px 2px;
+  }
+
+  .pocket-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+/* COLLAPSIBLE SHARED POCKETS */
+
+.pocket-accordion {
+  width: 100%;
+  min-width: 0;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.pocket-accordion > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+  min-height: 58px;
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.pocket-accordion > summary::-webkit-details-marker {
+  display: none;
+}
+
+.pocket-chevron {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--accent);
+  border-bottom: 2px solid var(--accent);
+  transform: rotate(45deg);
+  transition: transform 0.2s ease;
+  flex-shrink: 0;
+  margin-right: 4px;
+}
+
+.pocket-accordion[open] > summary .pocket-chevron {
+  transform: rotate(225deg);
+}
+
+.pocket-accordion-content {
+  border-top: 1px solid var(--border-color);
+  padding: 20px;
+}
+
+.pocket-accordion-content h3 {
+  font-size: 15px;
+  margin: 0 0 16px;
+}
+
+.pocket-divider {
+  height: 1px;
+  background: var(--border-color);
+  margin: 24px 0;
+}
+
+.pocket-invite-controls {
+  display: grid;
+  gap: 12px;
+}
+
+.pocket-invite-controls label {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.pocket-invite-controls select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+}
+
+.pocket-inline-invitation {
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-input);
+  border-radius: 14px;
+  text-align: center;
+}
+
+.pocket-accordion-list {
+  display: grid;
+  gap: 12px;
+}
+
+.pocket-list-card {
+  padding: 15px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  min-width: 0;
+}
+
+.pocket-archive-button {
+  margin-top: 12px;
+  font-size: 12px;
+}
+
+@media (max-width: 420px) {
+  .pocket-accordion-content {
+    padding: 14px;
+  }
+
+  .pocket-accordion > summary {
+    padding: 16px;
+    font-size: 15px;
+  }
+}
+
+
+/* SHARED EXPENSES */
+.shared-expenses-details {
+  border: 1px solid var(--border-color); border-radius: 12px;
+  padding: 14px; margin-top: 12px; min-width: 0;
+}
+.shared-expenses-details > summary { cursor: pointer; font-weight: 600; }
+.shared-totals-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 14px 0; }
+.shared-currency-summary { padding: 12px; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; min-width: 0; }
+.shared-currency-summary dl { margin: 12px 0 0; font-size: 12px; }
+.shared-currency-summary dt { color: var(--text-secondary); }
+.shared-currency-summary dd { margin: 3px 0 12px; color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
+.shared-expense-form { margin-top: 14px; display:grid; gap:10px; }
+.shared-expense-form label:not(.shared-participant) { display:grid; gap:5px; }
+.shared-expense-form h3 { margin: 8px 0; font-size: 15px; }
+.shared-add-toggle { margin: 8px 0; }
+.shared-methods { margin: 12px 0; }
+.shared-participants { min-width:0; border: 1px solid var(--border-color); border-radius: 10px; padding: 12px; }
+.shared-participants legend { color: var(--text-secondary); font-size: 12px; }
+.shared-participant { display:flex; align-items:center; gap:10px; padding:8px 0; min-width:0; }
+.shared-participant span { flex:1; overflow-wrap:anywhere; }
+.app .shared-participant input[type="checkbox"] { width:18px; height:18px; min-height:0; flex:0 0 auto; padding:0; accent-color:var(--accent); }
+.shared-transaction { margin-top:10px; border-top:1px solid var(--border-color); padding-top:12px; }
+.shared-expense-label { font-size:12px; color:var(--accent) !important; overflow-wrap:anywhere; }
+.shared-analysis-filter { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.shared-analysis-filter select { min-width:150px; padding:10px; background:var(--bg-input); color:var(--text-primary); border:1px solid var(--border-color); border-radius:10px; }
+@media (max-width: 410px) { .shared-totals-grid { grid-template-columns: 1fr; } }

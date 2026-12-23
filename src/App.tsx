@@ -1,5 +1,8 @@
 import { useState, useEffect, type FormEvent } from "react";
 import "./App.css";
+import Pockets, { readPocketInvite } from "./Pockets";
+import { useSharedPockets } from "./useSharedPockets";
+import { shareMinor } from "./sharedExpenses";
 import ReceiptScanner from "./ReceiptScanner";
 import {
   onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signOut,
@@ -20,6 +23,8 @@ type Expense = {
   category: string;
   description: string;
   date: string;
+  sharedPocketId?: string;
+  sharedPocketName?: string;
 };
 
 const categories = [
@@ -320,6 +325,9 @@ function ExpenseEditor({ expense, uid }: { expense: Expense; uid: string }) {
       setError("Unable to update expense. Please try again.");
     } finally { setSaving(false); }
   }
+  if (expense.sharedPocketId) {
+    return <p className="shared-expense-label">Shared · {expense.sharedPocketName} · Your share. Edit in Pockets.</p>;
+  }
   return editing ? <form className="category-editor full-expense-editor" onSubmit={save}>
     <label>Amount<input inputMode="decimal" value={amount} required disabled={saving} onChange={e => setAmount(e.target.value)} /></label>
     <label>Currency<select value={draft.currency} disabled={saving} onChange={e => setDraft({...draft, currency: e.target.value as Currency})}>
@@ -492,8 +500,8 @@ function SpendingCalendar({
             </div>
             <div className="expense-actions">
               <strong>{formatMoney(expense.amount, expense.currency)}</strong>
-              <button type="button" className="delete-button"
-                onClick={() => onDelete(expense.id)}>Delete</button>
+              {!expense.sharedPocketId && <button type="button" className="delete-button"
+                onClick={() => onDelete(expense.id)}>Delete</button>}
             </div>
           </div>
         )}
@@ -551,12 +559,12 @@ function AdvancedSettings({
     };
 
     const rows = [
-      ["Date", "Amount", "Currency", "Category", "Description", "ID"],
+      ["Date", "Amount", "Currency", "Category", "Description", "ID", "Source", "Pocket"],
       ...[...expenses]
         .sort((a, b) => b.date.localeCompare(a.date))
         .map(e => [
           e.date, e.amount, e.currency,
-          e.category, e.description, e.id
+          e.category, e.description, e.id, e.sharedPocketId ? "Shared - your share" : "Personal", e.sharedPocketName || ""
         ])
     ];
 
@@ -670,7 +678,7 @@ function AdvancedSettings({
 }
 
 function App() {
-  const [page, setPage] = useState<"Home" | "Calendar" | "Analytics" | "Settings">("Home");
+  const [page, setPage] = useState<"Home" | "Calendar" | "Pockets" | "Analytics" | "Settings">("Home");
   const [entryMode, setEntryMode] = useState<
     "closed" | "choose" | "manual" | "receipt" | "review"
   >("closed");
@@ -714,7 +722,7 @@ const [todayOpen, setTodayOpen] = useState(false);
     let startY = 0;
     let tracking = false;
 
-    const pages = ["Home", "Calendar", "Analytics", "Settings"] as const;
+    const pages = ["Home", "Calendar", "Pockets", "Analytics", "Settings"] as const;
 
     function start(event: TouchEvent) {
       tracking = false;
@@ -741,7 +749,7 @@ const [todayOpen, setTodayOpen] = useState(false);
       setPage(current => {
         const index = pages.indexOf(current);
         const next = index + (dx < 0 ? 1 : -1);
-        return pages[Math.max(0, Math.min(3, next))];
+        return pages[Math.max(0, Math.min(pages.length - 1, next))];
       });
 
       setTodayOpen(false);
@@ -796,7 +804,7 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
       setUser(currentUser);
       setEntryMode("closed");
       setSuccessNotice(null);
-      setPage("Home");
+      setPage(currentUser && readPocketInvite() ? "Pockets" : "Home");
       setTodayOpen(false);
       setAuthReady(true);
     });
@@ -834,6 +842,28 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
   // EXPENSES
 
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const sharedData = useSharedPockets(user?.uid);
+  const [analysisScope, setAnalysisScope] = useState<"All" | "Personal" | "Shared">("All");
+
+  const sharedExpenses: Expense[] = user ? sharedData.rows.flatMap(row => {
+    const minor = shareMinor(row, user.uid);
+    const pocket = sharedData.pockets.find(item => item.id === row.pocketId);
+    if (!minor || !pocket) return [];
+    return [{
+      id: "shared:" + row.pocketId + ":" + row.id,
+      amount: minor / 100,
+      currency: row.currency,
+      category: row.category,
+      description: row.description,
+      date: row.date,
+      sharedPocketId: row.pocketId,
+      sharedPocketName: pocket.name,
+    }];
+  }) : [];
+
+  const allExpenses = [...expenses, ...sharedExpenses];
+  const analysisExpenses = analysisScope === "Personal" ? expenses
+    : analysisScope === "Shared" ? sharedExpenses : allExpenses;
 
   // Nu amestecăm datele între conturi. Firestore este sursa de adevăr.
   useEffect(() => {
@@ -950,7 +980,7 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
   // DELETE EXPENSE
 
   async function deleteExpense(id: string) {
-    if (!user || !expensesReady) return;
+    if (!user || !expensesReady || id.startsWith("shared:")) return;
     const confirmed = window.confirm(
       "Are you sure you want to delete this expense?"
     );
@@ -971,19 +1001,19 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
   const currentMonth = today.slice(0, 7);
   const currentYear = today.slice(0, 4);
 
-  const todayExpenses = expenses.filter(
+  const todayExpenses = allExpenses.filter(
     (expense) => expense.date === today
   );
 
-  const monthExpenses = expenses.filter((expense) =>
+  const monthExpenses = allExpenses.filter((expense) =>
     expense.date.startsWith(currentMonth)
   );
 
-  const yearExpenses = expenses.filter((expense) =>
+  const yearExpenses = allExpenses.filter((expense) =>
     expense.date.startsWith(currentYear)
   );
 
-  const filteredExpenses = expenses
+  const filteredExpenses = allExpenses
     .filter((expense) => expense.date.startsWith(selectedMonth))
     .sort((a, b) => b.date.localeCompare(a.date));
 
@@ -1068,6 +1098,8 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
       </header>
 
       <main>
+        {user && sharedData.error && <p className="pocket-notice" role="alert">{sharedData.error}</p>}
+        {user && !sharedData.ready && !sharedData.error && <p role="status" className="pocket-caption">Loading shared expenses...</p>}
         {user && !expensesReady && !syncError && <p role="status">Loading expenses...</p>}
         {syncError && <p role="alert">{syncError}</p>}
 
@@ -1100,8 +1132,17 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
         </section>
 
                 {analysisOpen && <div className="analytics-page">
-          <CategoryAnalysis expenses={expenses} />
-          <ExpenseAnalysis key={user.uid} expenses={expenses}
+          <div className="panel shared-analysis-filter">
+            <label htmlFor="analysis-scope">Expenses</label>
+            <select id="analysis-scope" value={analysisScope}
+              onChange={e => setAnalysisScope(e.target.value as "All" | "Personal" | "Shared")}>
+              <option value="All">All Expenses</option>
+              <option value="Personal">Personal</option>
+              <option value="Shared">Shared - Your Share</option>
+            </select>
+          </div>
+          <CategoryAnalysis expenses={analysisExpenses} />
+          <ExpenseAnalysis key={user.uid} expenses={analysisExpenses}
             onClose={() => setAnalysisOpen(false)} />
         </div>}
 
@@ -1368,13 +1409,13 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
                         )}
                       </strong>
 
-                      <button
+                      {!expense.sharedPocketId && <button
                         type="button"
                         className="delete-button"
                         onClick={() => deleteExpense(expense.id)}
                       >
                         Delete
-                      </button>
+                      </button>}
                     </div>
                   </div>
                 ))}
@@ -1387,7 +1428,7 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
                       {user && expensesReady && page === "Calendar" && (
           <SpendingCalendar
             key={user.uid}
-            expenses={expenses}
+            expenses={allExpenses}
             uid={user.uid}
             onDelete={deleteExpense}
           />
@@ -1414,13 +1455,21 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
                   </div>
                   <div className="expense-actions">
                     <strong>{formatMoney(expense.amount, expense.currency)}</strong>
-                    <button className="delete-button" type="button"
-                      onClick={() => deleteExpense(expense.id)}>Delete</button>
+                    {!expense.sharedPocketId && <button className="delete-button" type="button"
+                      onClick={() => deleteExpense(expense.id)}>Delete</button>}
                   </div>
                 </div>
               ))}
             </div>}
           </section>
+        )}
+
+        {user && page === "Pockets" && (
+          <Pockets key={user.uid} user={user} sharedData={sharedData}
+            defaultCurrency={defaultCurrency}
+            onSaved={id => {
+              if (saveNotificationsEnabled && auth.currentUser?.uid === user.uid) setSuccessNotice(id);
+            }} />
         )}
 
         {user && page === "Settings" && (
@@ -1474,8 +1523,8 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
             </div>
 
             <AdvancedSettings
-              expenses={expenses}
-              ready={expensesReady && !syncError}
+              expenses={allExpenses}
+              ready={expensesReady && !syncError && sharedData.ready}
               defaultCurrency={defaultCurrency}
               onCurrencyChange={changeDefaultCurrency}
             />
@@ -1486,7 +1535,7 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
 
       {user && (
         <nav className="bottom-navigation" aria-label="Main navigation">
-          {(["Home", "Calendar", "Analytics", "Settings"] as const).map(item => (
+          {(["Home", "Calendar", "Pockets", "Analytics", "Settings"] as const).map(item => (
             <button key={item} type="button"
               className={page === item ? "active" : ""}
               aria-current={page === item ? "page" : undefined}
@@ -1502,6 +1551,10 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
                 {item === "Calendar" && <>
                   <rect x="3" y="5" width="18" height="16" rx="2" />
                   <path d="M7 3V7M17 3V7M3 10H21M7 14H9M12 14H14M17 14H19M7 18H9M12 18H14" />
+                </>}
+                {item === "Pockets" && <>
+                  <rect x="3" y="6" width="18" height="14" rx="3"/>
+                  <path d="M5 6l12-3 1 3M21 11h-5a2 2 0 0 0 0 4h5"/>
                 </>}
                 {item === "Analytics" && <path d="M3 3V21H21M7 17V12M12 17V7M17 17V4" />}
                 {item === "Settings" && <>
