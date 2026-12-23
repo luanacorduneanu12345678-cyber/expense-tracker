@@ -1196,10 +1196,7 @@ footer {
     border-color: var(--accent);
 }
 
-.settings-panel > .settings-section:last-child button {
-    color: #ef4444;
-    border-color: #ef4444;
-}
+
 
 .app:not(.login-page) main {
     touch-action: pan-y pinch-zoom;
@@ -1653,4 +1650,163 @@ footer {
     .notification-switch-control input::before {
         transition: none;
     }
+}
+
+
+/* COLLAPSIBLE EXPENSE ENTRY */
+
+.expense-entry {
+  width: 100%;
+  min-width: 0;
+}
+
+.expense-entry-toggle {
+  width: 100%;
+  min-height: 58px;
+  padding: 16px 20px;
+  border-radius: 16px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.expense-entry-toggle span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.expense-entry-toggle svg {
+  width: 21px;
+  height: 21px;
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.expense-entry-toggle:hover {
+  border-color: var(--accent);
+}
+
+.entry-chevron {
+  transition: transform 0.2s ease;
+}
+
+.entry-chevron.expanded {
+  transform: rotate(180deg);
+}
+
+.expense-entry-panel {
+  margin-top: 10px;
+}
+
+.expense-methods {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.expense-method {
+  min-height: 48px;
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--bg-input);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.expense-method:hover {
+  border-color: var(--accent);
+}
+
+.expense-entry-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.expense-entry-heading h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.entry-back {
+  padding: 8px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.entry-review-note {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* ACCOUNT SIGN OUT */
+
+.account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.account-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-details p {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.account-row .account-signout {
+  width: auto;
+  padding: 10px 16px;
+  border-color: #ef4444;
+  color: #ef4444;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.theme-white .account-row .account-signout,
+.theme-pink .account-row .account-signout,
+.theme-yellow .account-row .account-signout,
+.theme-orange .account-row .account-signout {
+  color: #a11d30;
+  border-color: #a11d30;
+}
+
+@media (max-width: 400px) {
+  .expense-entry-toggle {
+    padding: 14px 16px;
+    min-height: 54px;
+  }
+
+  .expense-methods {
+    gap: 8px;
+  }
+
+  .expense-method {
+    font-size: 13px;
+  }
 }

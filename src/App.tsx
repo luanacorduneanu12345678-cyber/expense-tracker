@@ -1,5 +1,6 @@
 import { useState, useEffect, type FormEvent } from "react";
 import "./App.css";
+import ReceiptScanner from "./ReceiptScanner";
 import {
   onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signOut,
   createUserWithEmailAndPassword, signInWithEmailAndPassword,
@@ -670,6 +671,15 @@ function AdvancedSettings({
 
 function App() {
   const [page, setPage] = useState<"Home" | "Calendar" | "Analytics" | "Settings">("Home");
+  const [entryMode, setEntryMode] = useState<
+    "closed" | "choose" | "manual" | "receipt" | "review"
+  >("closed");
+
+  useEffect(() => {
+    if (page !== "Home") {
+      setEntryMode("closed");
+    }
+  }, [page]);
 const [todayOpen, setTodayOpen] = useState(false);
 
   const [saveNotificationsEnabled, setSaveNotificationsEnabled] =
@@ -784,6 +794,7 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
+      setEntryMode("closed");
       setSuccessNotice(null);
       setPage("Home");
       setTodayOpen(false);
@@ -933,6 +944,7 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
     setDescription("");
     setDate(getToday());
     setSelectedMonth(date.slice(0, 7));
+    setEntryMode("closed");
   }
 
   // DELETE EXPENSE
@@ -1099,14 +1111,133 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
 
           {/* ADD EXPENSE */}
 
-          <div className="panel" hidden={page !== "Home"}>
-            <h2>Add Expense</h2>
-            <p className="home-date">{new Date().toLocaleDateString("en-GB", {
-              weekday: "long", day: "numeric",
-              month: "long", year: "numeric"
-            })}</p>
+          <div className="expense-entry" hidden={page !== "Home"}>
 
-            <form onSubmit={addExpense}>
+            <button
+              type="button"
+              className="expense-entry-toggle"
+              aria-expanded={entryMode !== "closed"}
+              aria-controls="expense-entry-menu"
+              onClick={() =>
+                setEntryMode(
+                  entryMode === "closed" ? "choose" : "closed"
+                )
+              }
+            >
+              <span>
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+
+                Add Expense
+              </span>
+
+              <svg
+                className={
+                  entryMode !== "closed"
+                    ? "entry-chevron expanded"
+                    : "entry-chevron"
+                }
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+
+            {entryMode !== "closed" && (
+              <div
+                className="panel expense-entry-panel"
+                id="expense-entry-menu"
+              >
+
+                {entryMode === "choose" ? (
+                  <div className="expense-methods">
+
+                    <button
+                      type="button"
+                      className="expense-method"
+                      onClick={() => setEntryMode("manual")}
+                    >
+                      Manual Entry
+                    </button>
+
+                    <button
+                      type="button"
+                      className="expense-method"
+                      onClick={() => setEntryMode("receipt")}
+                    >
+                      With Receipt
+                    </button>
+
+                  </div>
+                ) : (
+                  <>
+
+                    <div className="expense-entry-heading">
+
+                      <h2>
+                        {entryMode === "receipt"
+                          ? "Add Receipt"
+                          : entryMode === "review"
+                          ? "Review Expense"
+                          : "Manual Entry"}
+                      </h2>
+
+                      <button
+                        type="button"
+                        className="entry-back"
+                        onClick={() => setEntryMode("choose")}
+                      >
+                        Back
+                      </button>
+
+                    </div>
+
+                    {entryMode === "receipt" && page === "Home" && (
+                      <ReceiptScanner
+                        key={user.uid}
+                        onApply={receipt => {
+                          if (receipt.amount) {
+                            setAmount(receipt.amount);
+                          }
+
+                          if (receipt.date) {
+                            setDate(receipt.date);
+                          }
+
+                          if (receipt.currency) {
+                            setCurrency(receipt.currency);
+                          }
+
+                          if (receipt.merchant) {
+                            setDescription(receipt.merchant);
+                          }
+
+                          setEntryMode("review");
+                        }}
+                      />
+                    )}
+
+                    {entryMode === "review" && (
+                      <p className="entry-review-note">
+                        Check the amount, currency, category
+                        and date before saving.
+                      </p>
+                    )}
+
+                    {(entryMode === "manual" ||
+                      entryMode === "review") && (
+                      <form onSubmit={addExpense}>
 
               <label htmlFor="amount">Amount</label>
 
@@ -1177,6 +1308,14 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
               </button>
 
             </form>
+                    )}
+
+                  </>
+                )}
+
+              </div>
+            )}
+
           </div>
 
           {/* EXPENSE HISTORY */}
@@ -1289,10 +1428,26 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
         {user && page === "Settings" && (
           <section className="panel settings-panel">
             <h2>Settings</h2>
-            <div className="settings-section">
+            <div className="settings-section account-section">
+
               <h3>Account</h3>
-              <p>{user.displayName || "Name not provided"}</p>
-              <p>{user.email}</p>
+
+              <div className="account-row">
+
+                <div className="account-details">
+                  <p>{user.displayName || "Name not provided"}</p>
+                  <p>{user.email}</p>
+                </div>
+
+                <button className="redesign-button account-signout" type="button"
+                onClick={async () => {
+                  await signOut(auth);
+                  setPage("Home");
+                  setTodayOpen(false);
+                }}>Sign Out</button>
+
+              </div>
+
             </div>
             <div className="settings-section">
               <h3>Appearance</h3>
@@ -1326,14 +1481,7 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
               defaultCurrency={defaultCurrency}
               onCurrencyChange={changeDefaultCurrency}
             />
-            <div className="settings-section">
-              <button className="redesign-button" type="button"
-                onClick={async () => {
-                  await signOut(auth);
-                  setPage("Home");
-                  setTodayOpen(false);
-                }}>Sign Out</button>
-            </div>
+            
           </section>
         )}
       </main>
