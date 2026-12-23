@@ -2076,3 +2076,13 @@ footer {
 .shared-analysis-filter { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 .shared-analysis-filter select { min-width:150px; padding:10px; background:var(--bg-input); color:var(--text-primary); border:1px solid var(--border-color); border-radius:10px; }
 @media (max-width: 410px) { .shared-totals-grid { grid-template-columns: 1fr; } }
+
+/* Shared pocket final additions */
+.app .shared-participant { flex-wrap:wrap; }
+.app .shared-participant input.shared-split-value { width:92px; min-width:0; flex:0 0 92px; }
+.shared-participant strong { font-size:12px; }
+.pocket-remove-member { margin-left:auto; }
+.pocket-member { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.pocket-category-row { margin-top:12px; font-size:13px; }
+.pocket-category-track { height:8px; margin-top:6px; border-radius:8px; background:var(--bg-input); overflow:hidden; }
+.pocket-category-track > div { height:100%; background:var(--accent); border-radius:8px; }

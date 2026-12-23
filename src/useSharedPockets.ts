@@ -1,19 +1,20 @@
 import { useEffect, useState } from "react";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "./firebase";
-import { readSharedRow, type Pocket, type SharedExpense } from "./sharedExpenses";
+import { readSharedRow, readSettlement, type Pocket, type SharedExpense, type Settlement } from "./sharedExpenses";
 
 type SharedData = {
   account: string;
   pockets: Pocket[];
   rows: SharedExpense[];
+  settlements: Settlement[];
   pocketsReady: boolean;
   ready: boolean;
   error: string;
 };
 
 function empty(account = ""): SharedData {
-  return { account, pockets: [], rows: [], pocketsReady: false, ready: false, error: "" };
+  return { account, pockets: [], rows: [], settlements: [], pocketsReady: false, ready: false, error: "" };
 }
 
 export function useSharedPockets(uid: string | undefined): SharedData {
@@ -25,88 +26,73 @@ export function useSharedPockets(uid: string | undefined): SharedData {
     let pockets: Pocket[] = [];
     let pocketsReady = false;
     let pocketError = "";
-    const listeners = new Map<string, () => void>();
-    const rows = new Map<string, SharedExpense[]>();
+    const listeners = new Map<string,{key:string,stop:()=>void}>();
+    const rows = new Map<string,SharedExpense[]>();
+    const settlements = new Map<string,Settlement[]>();
     const pending = new Set<string>();
     const failures = new Set<string>();
 
     function publish() {
       if (!live) return;
-      setData({
-        account: uid!,
-        pockets: [...pockets],
-        rows: pockets.flatMap(p => rows.get(p.id) || []),
-        pocketsReady,
-        ready: pocketsReady && pending.size === 0 && failures.size === 0,
-        error: pocketError || (failures.size
-          ? "Some shared expenses could not be loaded. Totals may be incomplete."
-          : ""),
-      });
+      setData({ account:uid!, pockets:[...pockets],
+        rows:pockets.flatMap(p=>rows.get(p.id)||[]),
+        settlements:pockets.flatMap(p=>settlements.get(p.id)||[]),
+        pocketsReady, ready:pocketsReady && pending.size===0 && failures.size===0,
+        error:pocketError || (failures.size ? "Some shared records could not be loaded. Totals may be incomplete." : "") });
+    }
+
+    function removeListener(id:string) {
+      listeners.get(id)?.stop();
+      listeners.delete(id); rows.delete(id); settlements.delete(id);
+      for(const suffix of [":expenses",":settlements"]) { pending.delete(id+suffix); failures.delete(id+suffix); }
     }
 
     setData(empty(uid));
-    const stop = onSnapshot(
-      query(collection(db, "pockets"), where("memberIds", "array-contains", uid)),
-      snapshot => {
-        pockets = snapshot.docs.map(entry => ({ ...entry.data(), id: entry.id } as Pocket));
-        pocketsReady = true;
-        pocketError = "";
-        const allowed = new Set(pockets.map(p => p.id));
-        for (const [id, unsubscribe] of listeners) {
-          if (!allowed.has(id)) {
-            unsubscribe();
-            listeners.delete(id);
-            rows.delete(id);
-            pending.delete(id);
-            failures.delete(id);
-          }
-        }
-        for (const pocket of pockets) {
-          if (listeners.has(pocket.id)) continue;
-          const id = pocket.id;
-          pending.add(id);
-          const unsubscribe = onSnapshot(
-            collection(db, "pockets", id, "expenses"),
-            result => {
-              if (!live || !listeners.has(id)) return;
-              rows.set(id, result.docs.flatMap(entry => {
-                const row = readSharedRow(entry.id, id, entry.data());
-                return row ? [row] : [];
-              }));
-              pending.delete(id);
-              failures.delete(id);
-              publish();
-            },
-            error => {
-              console.error("Shared expenses:", error);
-              if (!live || !listeners.has(id)) return;
-              rows.delete(id);
-              pending.delete(id);
-              failures.add(id);
-              publish();
-            }
-          );
-          listeners.set(id, unsubscribe);
-        }
-        publish();
-      },
-      error => {
-        console.error("Pockets:", error);
-        pockets = [];
-        pocketsReady = false;
-        pocketError = "Unable to load shared pockets. Personal expenses are still available.";
-        listeners.forEach(unsubscribe => unsubscribe());
-        listeners.clear(); rows.clear(); pending.clear(); failures.clear();
-        publish();
+    const stop = onSnapshot(query(collection(db,"pockets"),where("memberIds","array-contains",uid)),snapshot=>{
+      pockets=snapshot.docs.map(entry=>({...entry.data(),id:entry.id} as Pocket));
+      pocketsReady=true; pocketError="";
+      const allowed=new Set(pockets.map(p=>p.id));
+      for(const id of listeners.keys()) if(!allowed.has(id)) removeListener(id);
+      for(const pocket of pockets) {
+        const id=pocket.id;
+        const cutoff=pocket.memberLeftAt?.[uid];
+        const key=cutoff ? cutoff.seconds+":"+cutoff.nanoseconds : "active";
+        if(listeners.get(id)?.key===key) continue;
+        removeListener(id);
+        const expenseKey=id+":expenses", settlementKey=id+":settlements";
+        pending.add(expenseKey); pending.add(settlementKey);
+        const expenseRef=collection(db,"pockets",id,"expenses");
+        const settlementRef=collection(db,"pockets",id,"settlements");
+        const expenseQuery=cutoff ? query(expenseRef,where("createdAt","<=",cutoff)) : expenseRef;
+        const settlementQuery=cutoff ? query(settlementRef,where("createdAt","<=",cutoff)) : settlementRef;
+        const isCurrent=()=>live && listeners.get(id)?.key===key;
+        const fail=(part:string,error:unknown)=>{
+          console.error("Shared records:",error);
+          if(!isCurrent()) return;
+          if(part===expenseKey) rows.delete(id); else settlements.delete(id);
+          pending.delete(part); failures.add(part); publish();
+        };
+        const expStop=onSnapshot(expenseQuery,result=>{
+          if(!isCurrent()) return;
+          rows.set(id,result.docs.flatMap(entry=>{const row=readSharedRow(entry.id,id,entry.data());return row?[row]:[];}));
+          pending.delete(expenseKey);failures.delete(expenseKey);publish();
+        },error=>fail(expenseKey,error));
+        const setStop=onSnapshot(settlementQuery,result=>{
+          if(!isCurrent()) return;
+          settlements.set(id,result.docs.flatMap(entry=>{const row=readSettlement(entry.id,id,entry.data());return row?[row]:[];}));
+          pending.delete(settlementKey);failures.delete(settlementKey);publish();
+        },error=>fail(settlementKey,error));
+        listeners.set(id,{key,stop:()=>{expStop();setStop();}});
       }
-    );
-
-    return () => {
-      live = false;
-      stop();
-      listeners.forEach(unsubscribe => unsubscribe());
-    };
-  }, [uid]);
+      publish();
+    },error=>{
+      console.error("Pockets:",error);
+      pockets=[];pocketsReady=false;pocketError="Unable to load shared pockets.";
+      for(const id of listeners.keys())removeListener(id);
+      publish();
+    });
+    return ()=>{live=false;stop();listeners.forEach(item=>item.stop());};
+  },[uid]);
 
   return data.account === (uid || "") ? data : empty(uid);
 }

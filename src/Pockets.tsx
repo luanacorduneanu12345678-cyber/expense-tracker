@@ -18,7 +18,7 @@ import {
 import { QRCodeCanvas } from "qrcode.react";
 import { db } from "./firebase";
 
-import type { Pocket, SharedCurrency } from "./sharedExpenses";
+import { activeMembers, shareMinor, type Pocket, type SharedCurrency } from "./sharedExpenses";
 import type { useSharedPockets } from "./useSharedPockets";
 import SharedPocketExpenses from "./SharedPocketExpenses";
 
@@ -218,6 +218,33 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
     });
   }
 
+  async function leaveMember(pocket: Pocket, target: string) {
+    if (!sharedData.ready || pocket.archived || target === pocket.ownerId ||
+        !activeMembers(pocket).includes(target) ||
+        (target !== user.uid && pocket.ownerId !== user.uid)) return;
+    const rows = sharedData.rows.filter(row => row.pocketId === pocket.id);
+    const payments = sharedData.settlements.filter(row => row.pocketId === pocket.id);
+    const currencies: SharedCurrency[] = ["RON","EUR"];
+    const hasBalance = currencies.some(currency => {
+      const expenseBalance = rows.filter(row => row.currency === currency).reduce((sum,row) =>
+        sum + (row.payerId === target ? row.amountMinor : 0) - shareMinor(row,target),0);
+      const paidBalance = payments.filter(row=>row.currency===currency && row.status==="confirmed").reduce((sum,row)=>
+        sum + (row.fromId===target?row.amountMinor:0) - (row.toId===target?row.amountMinor:0),0);
+      return expenseBalance + paidBalance !== 0;
+    });
+    if (hasBalance || payments.some(row=>row.status==="pending" && (row.fromId===target || row.toId===target))) {
+      setError("Resolve outstanding balances and pending reimbursements first.");
+      return;
+    }
+    if (!window.confirm(target===user.uid ? "Leave this pocket? Your previous expenses will remain in your history. You cannot rejoin this pocket." : "Remove this member? Their previous expenses will remain in their history.")) return;
+    await perform(async()=>{
+      await updateDoc(doc(db,"pockets",pocket.id),
+        new FieldPath("memberLeftAt",target),serverTimestamp(),
+        "lastLeftMemberId",target);
+      setMessage(target===user.uid ? "Pocket left." : "Member removed.");
+    });
+  }
+
   async function copyInvitation() {
     if (!invitation) return;
 
@@ -248,11 +275,11 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
     || ownedPockets[0];
 
   const activePockets = pockets.filter(
-    pocket => !pocket.archived
+    pocket => !pocket.archived && !pocket.memberLeftAt?.[user.uid]
   );
 
   const archivedPockets = pockets.filter(
-    pocket => pocket.archived
+    pocket => pocket.archived || Boolean(pocket.memberLeftAt?.[user.uid])
   );
 
   function renderPocketList(items: Pocket[]) {
@@ -275,12 +302,12 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
               <strong>{pocket.name}</strong>
 
               <span className="pocket-caption">
-                {pocket.ownerId === user.uid ? "Owner" : "Member"}
+                {pocket.ownerId === user.uid ? "Owner" : pocket.memberLeftAt?.[user.uid] ? "Former Member" : "Member"}
               </span>
             </div>
 
             <p className="pocket-caption">
-              {pocket.memberIds.length} members
+              {activeMembers(pocket).length} active members
             </p>
 
             <details className="pocket-members">
@@ -291,6 +318,11 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
                 <div key={id} className="pocket-member">
                   {pocket.memberNames[id] || "Member"}
                   {id === user.uid ? " (You)" : ""}
+                  {pocket.memberLeftAt?.[id] ? " (Former member)" : ""}
+                  {!pocket.archived && pocket.ownerId === user.uid && id !== user.uid && !pocket.memberLeftAt?.[id] && (
+                    <button className="delete-button pocket-remove-member" type="button" disabled={busy || !sharedData.ready}
+                      onClick={()=>void leaveMember(pocket,id)}>Remove</button>
+                  )}
                 </div>
               ))}
 
@@ -299,12 +331,17 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
             <SharedPocketExpenses
               pocket={pocket}
               rows={sharedData.rows.filter(row => row.pocketId === pocket.id)}
+              settlements={sharedData.settlements.filter(row => row.pocketId === pocket.id)}
               uid={user.uid}
               ready={sharedData.ready}
               defaultCurrency={defaultCurrency}
               onSaved={onSaved}
             />
 
+            {!pocket.archived && pocket.ownerId !== user.uid && !pocket.memberLeftAt?.[user.uid] && (
+              <button className="redesign-button pocket-archive-button" type="button" disabled={busy || !sharedData.ready}
+                onClick={()=>void leaveMember(pocket,user.uid)}>Leave Pocket</button>
+            )}
             {pocket.ownerId === user.uid && (
               <button
                 className="redesign-button pocket-archive-button"

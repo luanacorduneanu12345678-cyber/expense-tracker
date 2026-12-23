@@ -1,3 +1,5 @@
+import type { Timestamp } from "firebase/firestore";
+
 export type SharedCurrency = "RON" | "EUR";
 
 export type Pocket = {
@@ -7,6 +9,7 @@ export type Pocket = {
   memberIds: string[];
   memberNames: Record<string, string>;
   archived: boolean;
+  memberLeftAt?: Record<string, Timestamp>;
 };
 
 export type SharedExpense = {
@@ -20,7 +23,26 @@ export type SharedExpense = {
   payerId: string;
   participantIds: string[];
   createdBy: string;
+  splitMode?: SplitMode;
+  splitValues?: number[];
 };
+
+export type SplitMode = "Equal" | "Custom" | "Percentage";
+
+export type Settlement = {
+  id: string;
+  pocketId: string;
+  amountMinor: number;
+  currency: SharedCurrency;
+  fromId: string;
+  toId: string;
+  date: string;
+  status: "pending" | "confirmed" | "rejected" | "cancelled";
+};
+
+export function activeMembers(pocket: Pocket) {
+  return pocket.memberIds.filter(id => !pocket.memberLeftAt?.[id]);
+}
 
 export const sharedCategories = [
   "Food", "Transport", "Shopping", "Housing",
@@ -35,10 +57,30 @@ export function toMinor(text: string): number | null {
     ? value : null;
 }
 
-export function shareMinor(row: Pick<SharedExpense, "amountMinor" | "participantIds">, uid: string) {
+export function validSplit(amount: number, ids: string[], mode: SplitMode, values: number[]) {
+  if (!ids.length || amount < ids.length || new Set(ids).size !== ids.length) return false;
+  if (mode === "Equal") return values.length === 0;
+  if (mode !== "Custom" && mode !== "Percentage") return false;
+  return values.length === ids.length && values.every(v => Number.isSafeInteger(v) && v > 0) &&
+    values.reduce((a,b) => a+b, 0) === (mode === "Custom" ? amount : 10000);
+}
+
+export function shareMinor(row: Pick<SharedExpense, "amountMinor" | "participantIds" | "splitMode" | "splitValues">, uid: string) {
   const index = row.participantIds.indexOf(uid);
   const count = row.participantIds.length;
   if (index < 0 || count === 0) return 0;
+  const mode = row.splitMode || "Equal";
+  const values = row.splitValues || [];
+  if (!validSplit(row.amountMinor,row.participantIds,mode,values)) return 0;
+  if (mode === "Custom") return values[index];
+  if (mode === "Percentage") {
+    const products = values.map(value => row.amountMinor * value);
+    const base = products.map(value => Math.floor(value/10000));
+    const remainder = row.amountMinor - base.reduce((a,b)=>a+b,0);
+    const priority = products.map((value,i)=>({i,rest:value%10000}))
+      .sort((a,b)=>b.rest-a.rest || a.i-b.i).slice(0,remainder);
+    return base[index] + (priority.some(value=>value.i===index) ? 1 : 0);
+  }
   return Math.floor(row.amountMinor / count) + (index < row.amountMinor % count ? 1 : 0);
 }
 
@@ -69,7 +111,20 @@ export function readSharedRow(id: string, pocketId: string, item: Record<string,
       typeof item.description !== "string" || typeof item.date !== "string" ||
       !validSharedDate(item.date) || typeof item.payerId !== "string" ||
       typeof item.createdBy !== "string") return null;
+  const mode = (item.splitMode ?? "Equal") as SplitMode;
+  const values = Array.isArray(item.splitValues) ? item.splitValues as number[] : [];
+  if (!validSplit(amount,ids as string[],mode,values)) return null;
   return { id, pocketId, amountMinor: amount, currency: item.currency,
     category: item.category, description: item.description, date: item.date,
-    payerId: item.payerId, participantIds: ids as string[], createdBy: item.createdBy };
+    payerId: item.payerId, participantIds: ids as string[], createdBy: item.createdBy, splitMode: mode, splitValues: values };
+}
+
+export function readSettlement(id: string,pocketId: string,item: Record<string,unknown>): Settlement | null {
+  if (typeof item.amountMinor !== "number" || !Number.isSafeInteger(item.amountMinor) || item.amountMinor <= 0 ||
+      item.amountMinor > 1000000000 || (item.currency !== "RON" && item.currency !== "EUR") ||
+      typeof item.fromId !== "string" || typeof item.toId !== "string" || item.fromId === item.toId ||
+      typeof item.date !== "string" || !validSharedDate(item.date) ||
+      !["pending","confirmed","rejected","cancelled"].includes(String(item.status))) return null;
+  return {id,pocketId,amountMinor:item.amountMinor,currency:item.currency,
+    fromId:item.fromId,toId:item.toId,date:item.date,status:item.status as Settlement["status"]};
 }
