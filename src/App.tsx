@@ -1,5 +1,6 @@
-import { useState, useEffect, type FormEvent } from "react";
+import { useState, useEffect, useRef, type FormEvent } from "react";
 import "./App.css";
+import HelpDisclosure, { PageHelp } from "./HelpDisclosure";
 import Pockets, { readPocketInvite } from "./Pockets";
 import { useSharedPockets } from "./useSharedPockets";
 import { shareMinor } from "./sharedExpenses";
@@ -153,7 +154,10 @@ function CategoryAnalysis({ expenses }: { expenses: Expense[] }) {
       : `${formatDate(start)} - ${formatDate(end)}`;
 
   return <section className="panel category-analysis-panel">
-    <h2>Spending by Category</h2>
+    <HelpDisclosure heading={<h2>Spending by Category</h2>} title="Spending by Category">
+      Select RON or EUR and choose a week, month or year. Use the arrows to browse periods.
+      The chart shows the total and the share of spending in each category.
+    </HelpDisclosure>
 
     <div className="analysis-filters">
       <label>Currency
@@ -280,7 +284,10 @@ function ExpenseAnalysis({ expenses, onClose }: { expenses: Expense[]; onClose: 
   const changeLabel = prior === 0 ? "No previous expenses" : delta > 0 ? "Spending increased" : delta < 0 ? "Spending decreased" : "No change";
   function changePeriod(p: Period) { setPeriod(p); setSelectedCategory(null); setCompareAnchor(shiftDay(periodBounds(anchor,p)[0],-1)); }
   return <section className="panel analysis-panel" id="expense-analysis">
-    <div className="analysis-heading"><div><h2>Expense Comparison</h2><p>Compare your spending across two periods.</p></div><button hidden type="button" onClick={onClose}>Close analysis</button></div>
+    <div className="analysis-heading"><div><HelpDisclosure heading={<h2>Expense Comparison</h2>} title="Expense Comparison">
+      Choose a currency and Weekly, Monthly or Yearly comparison. Select the dates for both periods.
+      The bars compare their total spending. Spending Change measures the difference as a percentage of the comparison period; N/A means that period had no expenses.
+    </HelpDisclosure><p>Compare your spending across two periods.</p></div><button hidden type="button" onClick={onClose}>Close analysis</button></div>
     <div className="analysis-filters">
       <label>Currency<select value={currency} onChange={e=>{setCurrency(e.target.value as Currency);setSelectedCategory(null);}}>{currencies.map(c=><option key={c}>{c}</option>)}</select></label>
       <label>Comparison<select value={period} onChange={e=>changePeriod(e.target.value as Period)}>{["Weekly","Monthly","Yearly"].map(p=><option key={p} value={p}>{p==="Weekly"?"Weekly":p==="Monthly"?"Monthly":"Yearly"}</option>)}</select></label>
@@ -291,9 +298,15 @@ function ExpenseAnalysis({ expenses, onClose }: { expenses: Expense[]; onClose: 
     <p className="analysis-muted">{labelPeriod(start)} · {currency} · Comparison: {labelPeriod(prevStart)}</p>
     <div className="analysis-stats">{[["Total Expenses",money(total)],["Top Spending Category",parts[0]?.name??"—"]].map(([label,value])=><div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>
     <p className="analysis-muted">Transactions in selected period: {rows.length} · All-time transactions (all currencies): {expenses.length}</p>
-    <div className="analysis-grid"><div className="analysis-box"><h3>Spending by Category</h3>{parts.length ? <><div className="analysis-donut" role="img" aria-label="Spending by category; values listed below" style={{background:`conic-gradient(${gradient})`}}><span>{money(total)}</span></div><div className="analysis-legend">{parts.map(p=><button type="button" key={p.name} aria-pressed={selectedCategory===p.name} onClick={()=>setSelectedCategory(selectedCategory===p.name?null:p.name)}><i style={{background:p.color}}/><span>{p.name}</span><strong>{money(p.value)} · {(p.value/total*100).toFixed(1)}%</strong></button>)}</div>{selectedCategory && <p className="analysis-muted">{selectedCategory}: {rows.filter(e=>e.category===selectedCategory).length} transactions</p>}</> : <p className="empty">No expenses in this period.</p>}</div>
-    <div className="analysis-box"><h3>Expense Comparison</h3>{[["Selected period",total],["Comparison period",prior]].map(([label,value])=><div className="analysis-comparison" key={label}><span>{label}</span><strong>{money(Number(value))}</strong><div><i style={{width:`${Number(value)/comparisonMax*100}%`}}/></div></div>)}<p>Difference: <strong>{money(total-prior)}</strong></p><div className={`spending-change ${changeTone}`}><small>Spending Change</small><strong>{change}</strong><span>{changeLabel}</span></div></div></div>
-    <div className="analysis-box analysis-trend"><h3>Spending Trends — Period Comparison</h3><p className="analysis-muted">{monthly?"By month":period==="Weekly"?"By weekday":"By day of month"} · {currency}</p><div className="paired-legend"><span>● {labelPeriod(start)}</span><span>● {labelPeriod(prevStart)}</span></div><div className="paired-scroll"><div className="paired-chart" style={{minWidth:Math.max(280,trend.length*36)}}>{trend.map(t=><div className="paired-column" key={t.label}><div className="paired-bars"><i title={`${t.label}: ${money(t.current)}`} style={{height:`${t.current/max*100}%`}}/><i title={`${t.label}: ${money(t.previous)}`} style={{height:`${t.previous/max*100}%`}}/></div><small>{t.label}</small></div>)}</div></div><details><summary>View exact amounts</summary>{trend.map(t=><p className="analysis-muted" key={t.label}>{t.label}: {money(t.current)} / {money(t.previous)}</p>)}</details></div>
+    <div className="analysis-grid"><div className="analysis-box"><HelpDisclosure heading={<h3>Spending by Category</h3>} title="Category breakdown">
+      This chart shows the categories in the selected comparison period. Tap a category to see its transaction count.
+    </HelpDisclosure>{parts.length ? <><div className="analysis-donut" role="img" aria-label="Spending by category; values listed below" style={{background:`conic-gradient(${gradient})`}}><span>{money(total)}</span></div><div className="analysis-legend">{parts.map(p=><button type="button" key={p.name} aria-pressed={selectedCategory===p.name} onClick={()=>setSelectedCategory(selectedCategory===p.name?null:p.name)}><i style={{background:p.color}}/><span>{p.name}</span><strong>{money(p.value)} · {(p.value/total*100).toFixed(1)}%</strong></button>)}</div>{selectedCategory && <p className="analysis-muted">{selectedCategory}: {rows.filter(e=>e.category===selectedCategory).length} transactions</p>}</> : <p className="empty">No expenses in this period.</p>}</div>
+    <div className="analysis-box"><HelpDisclosure heading={<h3>Expense Comparison</h3>} title="Comparison results">
+      The two bars show totals for the selected and comparison periods. Difference is the selected total minus the comparison total.
+    </HelpDisclosure>{[["Selected period",total],["Comparison period",prior]].map(([label,value])=><div className="analysis-comparison" key={label}><span>{label}</span><strong>{money(Number(value))}</strong><div><i style={{width:`${Number(value)/comparisonMax*100}%`}}/></div></div>)}<p>Difference: <strong>{money(total-prior)}</strong></p><div className={`spending-change ${changeTone}`}><small>Spending Change</small><strong>{change}</strong><span>{changeLabel}</span></div></div></div>
+    <div className="analysis-box analysis-trend"><HelpDisclosure heading={<h3>Spending Trends — Period Comparison</h3>} title="Spending trends">
+      Compare corresponding days or months using the paired bars. Open View exact amounts to read the values.
+    </HelpDisclosure><p className="analysis-muted">{monthly?"By month":period==="Weekly"?"By weekday":"By day of month"} · {currency}</p><div className="paired-legend"><span>● {labelPeriod(start)}</span><span>● {labelPeriod(prevStart)}</span></div><div className="paired-scroll"><div className="paired-chart" style={{minWidth:Math.max(280,trend.length*36)}}>{trend.map(t=><div className="paired-column" key={t.label}><div className="paired-bars"><i title={`${t.label}: ${money(t.current)}`} style={{height:`${t.current/max*100}%`}}/><i title={`${t.label}: ${money(t.previous)}`} style={{height:`${t.previous/max*100}%`}}/></div><small>{t.label}</small></div>)}</div></div><details><summary>View exact amounts</summary>{trend.map(t=><p className="analysis-muted" key={t.label}>{t.label}: {money(t.current)} / {money(t.previous)}</p>)}</details></div>
     </>}
   </section>;
 }
@@ -843,6 +856,48 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
 
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const sharedData = useSharedPockets(user?.uid);
+  const settlementAccountId = user?.uid || "";
+  const [paymentNotice, setPaymentNotice] = useState<{account:string; message:string} | null>(null);
+  const seenPayments = useRef<{account:string; initialized:boolean; statuses:Map<string,string>}>({
+    account:"",initialized:false,statuses:new Map()
+  });
+  const pendingIncomingCount = sharedData.settlements.filter(item =>
+    item.toId===settlementAccountId && item.status==="pending" &&
+    sharedData.pockets.some(p=>p.id===item.pocketId && !p.archived && !p.memberLeftAt?.[settlementAccountId])
+  ).length;
+
+  useEffect(()=>{
+    if(seenPayments.current.account!==settlementAccountId) {
+      seenPayments.current={account:settlementAccountId,initialized:false,statuses:new Map()};
+      setPaymentNotice(null);
+    }
+    if(!settlementAccountId || !sharedData.ready) return;
+    const previous=seenPayments.current;
+    const next=new Map<string,string>();
+    const messages:string[]=[];
+    for(const item of sharedData.settlements) {
+      if(item.fromId!==settlementAccountId && item.toId!==settlementAccountId) continue;
+      const key=item.pocketId+":"+item.id;
+      const old=previous.statuses.get(key);
+      next.set(key,item.status);
+      if(!previous.initialized || old===item.status) continue;
+      const amount=formatMoney(item.amountMinor/100,item.currency);
+      if(item.toId===settlementAccountId && item.status==="pending" && !old)
+        messages.push("Payment reported: "+amount+". Confirm in Pockets.");
+      if(item.fromId===settlementAccountId && old==="pending" && item.status==="confirmed")
+        messages.push("Payment confirmed: "+amount+". Balance updated.");
+      if(item.fromId===settlementAccountId && old==="pending" && item.status==="rejected")
+        messages.push("Payment rejected: "+amount+".");
+    }
+    seenPayments.current={account:settlementAccountId,initialized:true,statuses:next};
+    if(messages.length) setPaymentNotice({account:settlementAccountId,message:messages.join(" ")});
+  },[settlementAccountId,sharedData.ready,sharedData.settlements]);
+
+  useEffect(()=>{
+    if(!paymentNotice) return;
+    const timer=window.setTimeout(()=>setPaymentNotice(null),6500);
+    return ()=>window.clearTimeout(timer);
+  },[paymentNotice]);
   const [analysisScope, setAnalysisScope] = useState<"All" | "Personal" | "Shared">("All");
 
   const sharedExpenses: Expense[] = user ? sharedData.rows.flatMap(row => {
@@ -1059,7 +1114,9 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
       {/* HEADER */}
 
       <header className="header">
-        <h1>Expense Tracker</h1>
+        {user && page !== "Settings"
+          ? <PageHelp key={page} page={page} />
+          : <h1>Expense Tracker</h1>}
         <div className="auth-control" hidden={!!user}>
           {!authReady ? (
             <span>Checking authentication...</span>
@@ -1098,6 +1155,12 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
       </header>
 
       <main>
+        {user && pendingIncomingCount>0 && (
+          <button type="button" className="pocket-payment-alert" onClick={()=>setPage("Pockets")}>
+            {pendingIncomingCount===1 ? "1 payment awaiting your confirmation" : pendingIncomingCount+" payments awaiting your confirmation"}
+            <span>View Pockets</span>
+          </button>
+        )}
         {user && sharedData.error && <p className="pocket-notice" role="alert">{sharedData.error}</p>}
         {user && !sharedData.ready && !sharedData.error && <p role="status" className="pocket-caption">Loading shared expenses...</p>}
         {user && !expensesReady && !syncError && <p role="status">Loading expenses...</p>}
@@ -1133,7 +1196,10 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
 
                 {analysisOpen && <div className="analytics-page">
           <div className="panel shared-analysis-filter">
-            <label htmlFor="analysis-scope">Expenses</label>
+            <HelpDisclosure heading={<label htmlFor="analysis-scope">Expenses</label>} title="Expenses filter">
+              All Expenses includes your personal expenses and your individual shares from pockets.
+              Personal excludes shared expenses. Shared - Your Share shows only your portion of pocket expenses, not the total paid by the group.
+            </HelpDisclosure>
             <select id="analysis-scope" value={analysisScope}
               onChange={e => setAnalysisScope(e.target.value as "All" | "Personal" | "Shared")}>
               <option value="All">All Expenses</option>
@@ -1574,7 +1640,12 @@ const setAnalysisOpen = (value: boolean | ((old: boolean) => boolean)) => {
         aria-live="polite"
         aria-atomic="true">
 
-        {user && saveNotificationsEnabled && successNotice && (
+        {user && paymentNotice && paymentNotice.account===user.uid && (
+          <div className="save-toast pocket-payment-toast">
+            <span>{paymentNotice.message}</span>
+          </div>
+        )}
+        {user && !paymentNotice && saveNotificationsEnabled && successNotice && (
           <div className="save-toast" key={successNotice}>
             <svg viewBox="0 0 24 24"
               fill="none"

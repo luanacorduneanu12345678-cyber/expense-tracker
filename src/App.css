@@ -2086,3 +2086,108 @@ footer {
 .pocket-category-row { margin-top:12px; font-size:13px; }
 .pocket-category-track { height:8px; margin-top:6px; border-radius:8px; background:var(--bg-input); overflow:hidden; }
 .pocket-category-track > div { height:100%; background:var(--accent); border-radius:8px; }
+
+/* v1.7.2 - page help and pocket deletion */
+.help-disclosure { min-width:0; }
+.header > .help-disclosure { width:100%; min-width:0; }
+.help-heading-row { display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
+.app .help-heading-row > h1,
+.app .help-heading-row > h2,
+.app .help-heading-row > h3 { margin:0; min-width:0; }
+.app .help-heading-row > .help-question-button {
+  display:inline-flex; align-items:center; justify-content:center;
+  width:34px; min-width:34px; height:34px; min-height:34px;
+  padding:0; margin:0; border-radius:50%;
+  border:1px solid var(--border-color); color:var(--text-secondary);
+  background:var(--bg-secondary); font-size:16px; font-weight:700;
+  line-height:1; flex:0 0 34px; cursor:pointer;
+}
+.app .help-heading-row > .help-question-button[aria-expanded="true"],
+.app .help-heading-row > .help-question-button:hover { color:var(--accent); border-color:var(--accent); }
+.help-question-button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+.app .help-explanation { margin-top:12px; padding:13px 15px; border:1px solid var(--border-color);
+  background:var(--bg-input); color:var(--text-primary); border-radius:12px;
+  font-size:13px; font-weight:400; line-height:1.55; text-align:left; overflow-wrap:anywhere; }
+.app .help-explanation[hidden] { display:none !important; }
+.help-explanation dl { margin:10px 0 0; }
+.help-explanation dl > div + div { margin-top:12px; }
+.help-explanation dt { font-weight:700; color:var(--text-primary); }
+.help-explanation dd { margin:3px 0 0; color:var(--text-secondary); }
+.help-page-title { font-size:14px; }
+.category-analysis-panel > .help-disclosure { margin-bottom:16px; }
+.analysis-box > .help-disclosure { margin-bottom:12px; }
+.app .shared-analysis-filter { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+.app .shared-analysis-filter select { width:100%; min-width:0; }
+.pocket-management-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; }
+.app .pocket-management-actions .pocket-archive-button { flex:1 1 130px; margin:0; }
+.app .pocket-management-actions .pocket-delete-button { flex:1 1 130px; padding:10px 12px; font-size:12px; min-height:40px; }
+
+/* v1.7.3 - pocket transactions and guided reimbursements */
+.shared-pocket-sections { min-width:0; }
+.shared-entry-area { scroll-margin-top:20px; min-width:0; }
+.shared-entry-area:empty { display:none; }
+.app .shared-entry-area .shared-add-toggle { width:100%; min-height:44px; margin:12px 0 0; }
+.pocket-transaction-section > summary { display:grid; grid-template-columns:16px minmax(0,1fr); align-items:center; gap:5px 6px; list-style:none; }
+.pocket-transaction-section > summary::-webkit-details-marker,
+.pocket-currency-expand > summary::-webkit-details-marker { display:none; }
+.pocket-transaction-section > summary::before,
+.pocket-currency-expand > summary::before { content:"\25B8"; color:var(--text-secondary); font-size:13px; }
+.pocket-transaction-section[open] > summary::before,
+.pocket-currency-expand[open] > summary::before { transform:rotate(90deg); }
+.pocket-transaction-totals { grid-column:2; display:flex; flex-wrap:wrap; gap:5px 16px; font-size:13px; color:var(--accent); }
+.pocket-currency-expand { align-self:start; }
+.pocket-currency-expand > summary { display:grid; grid-template-columns:12px minmax(0,1fr); align-items:center; gap:4px; cursor:pointer; list-style:none; }
+.pocket-currency-expand > summary > span { grid-column:2; color:var(--accent); font-size:14px; font-weight:600; overflow-wrap:anywhere; }
+.app .pocket-currency-expand dl { margin-bottom:0; }
+.app .pocket-currency-expand dd:last-child { margin-bottom:0; }
+.pocket-pending-payments { margin-top:12px; padding:13px; border:1px solid var(--accent); border-radius:12px; background:var(--bg-secondary); }
+.pocket-pending-payments h3 { font-size:15px; margin:0 0 10px; }
+.pocket-payment-card { border:1px solid var(--border-color); padding:12px; border-radius:10px; margin-top:10px; background:var(--bg-input); min-width:0; }
+.pocket-payment-card .pocket-list-heading { align-items:flex-start; flex-wrap:wrap; }
+.pocket-payment-card .pocket-list-heading strong { overflow-wrap:anywhere; }
+.pocket-payment-card > .redesign-button { margin-top:10px; width:100%; }
+.pocket-balance-overview { display:grid; gap:8px; margin:10px 0; }
+.pocket-balance-overview > div { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px; border-bottom:1px solid var(--border-color); padding:8px 0; font-size:13px; }
+.pocket-balance-overview strong { color:var(--accent); }
+.pocket-confirmation-label { display:block; font-size:12px; color:var(--accent); margin-top:4px; }
+.app .pocket-payment-alert { display:flex; width:100%; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; text-align:left; border:1px solid var(--accent); background:var(--bg-secondary); color:var(--text-primary); padding:12px 14px; border-radius:12px; margin-bottom:14px; font-size:13px; font-weight:600; cursor:pointer; }
+.pocket-payment-alert span { color:var(--accent); }
+.pocket-payment-toast { white-space:normal; overflow-wrap:anywhere; }
+
+/* v1.7.4 - unified pocket disclosure indicators and in-pocket invitations */
+.app .pockets-page details > summary {
+  display:grid; grid-template-columns:12px minmax(0,1fr);
+  align-items:center; justify-content:start; gap:5px 8px;
+  list-style:none; cursor:pointer;
+}
+.app .pockets-page details > summary::-webkit-details-marker { display:none; }
+.app .pockets-page details > summary::marker { content:""; }
+.app .pockets-page details > summary::before {
+  content:""; display:block; width:0; height:0;
+  border-top:5px solid transparent; border-bottom:5px solid transparent;
+  border-left:7px solid currentColor; color:var(--text-secondary);
+  transform:rotate(0deg); transform-origin:33% 50%;
+  transition:transform .15s ease;
+}
+.app .pockets-page details[open] > summary::before { transform:rotate(90deg); }
+.app .pockets-page .pocket-transaction-totals,
+.app .pockets-page .pocket-currency-expand > summary > span { grid-column:2; }
+.app .pockets-page .pocket-chevron { display:none; }
+.pocket-member-invite { margin-top:14px; padding-top:12px; border-top:1px solid var(--border-color); }
+.pocket-member-invite > .redesign-button { width:100%; min-height:40px; }
+.pocket-member-invite .pocket-inline-invitation { margin-top:12px; }
+.pocket-member-invite .pocket-qr canvas { max-width:100%; height:auto !important; }
+@media (prefers-reduced-motion:reduce) { .app .pockets-page details > summary::before { transition:none; } }
+
+/* v1.7.5 - personal settlements */
+.personal-settlement-summary { display:block; font-weight:400; margin-top:5px; }
+.personal-settlement-summary > span { display:flex; flex-wrap:wrap; gap:4px 10px; }
+.personal-settlement-summary small { font-size:12px; color:var(--text-secondary); }
+.personal-settlement-currency { margin-top:14px; padding-top:12px; border-top:1px solid var(--border-color); }
+.personal-settlement-currency h3 { margin:0 0 10px; font-size:15px; }
+.personal-settlement-totals { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 12px; margin:10px 0; font-size:12px; }
+.personal-settlement-totals dt { color:var(--text-secondary); overflow-wrap:anywhere; }
+.personal-settlement-totals dd { margin:0; color:var(--accent); font-weight:600; text-align:right; overflow-wrap:anywhere; }
+.personal-settlement-overview-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; width:100%; min-width:0; }
+.personal-settlement-person .pocket-payment-card .redesign-button { margin-top:10px; }
+@media (max-width:380px) { .personal-settlement-totals { grid-template-columns:minmax(0,1fr); gap:3px; } .personal-settlement-totals dd { text-align:left; margin-bottom:5px; } }

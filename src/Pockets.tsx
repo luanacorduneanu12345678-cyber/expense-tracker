@@ -8,6 +8,10 @@ import {
   updateDoc,
   deleteDoc,
   getDocFromServer,
+  getDocsFromServer,
+  query,
+  where,
+  limit,
   serverTimestamp,
   Timestamp,
   arrayUnion,
@@ -18,14 +22,14 @@ import {
 import { QRCodeCanvas } from "qrcode.react";
 import { db } from "./firebase";
 
-import { activeMembers, shareMinor, type Pocket, type SharedCurrency } from "./sharedExpenses";
+import { activeMembers, shareMinor, expenseObligations, pocketSettlementMode, type Pocket, type SharedCurrency } from "./sharedExpenses";
 import type { useSharedPockets } from "./useSharedPockets";
 import SharedPocketExpenses from "./SharedPocketExpenses";
 
 type Invitation = {
   code: string;
   url: string;
-  pocketName: string;
+  pocketId: string;
 };
 
 const APP_URL =
@@ -72,11 +76,10 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
   const loading = !sharedData.pocketsReady;
   const [name, setName] = useState("");
   const [joinCode, setJoinCode] = useState(readPocketInvite);
-  const [invitation, setInvitation] = useState<Invitation | null>(null);
+  const [invitations, setInvitations] = useState<Record<string, Invitation>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [invitePocketId, setInvitePocketId] = useState("");
 
   const memberName = (
     user.displayName ||
@@ -129,24 +132,32 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
     });
   }
 
+  function forgetInvitation(pocketId: string) {
+    setInvitations(previous => {
+      const next = {...previous};
+      delete next[pocketId];
+      return next;
+    });
+  }
+
   async function inviteMember(pocket: Pocket) {
+    if (busy || pocket.ownerId !== user.uid || pocket.archived || pocket.deleting || pocket.memberIds.length >= 20) return;
+    const previous = invitations[pocket.id];
+    if (previous && !window.confirm("Generate a new invitation? The previous code for this pocket will be revoked.")) return;
     await perform(async () => {
       const code = crypto.randomUUID().replace(/-/g, "");
-
-      await setDoc(doc(db, "pocketInvites", code), {
+      const batch = writeBatch(db);
+      if (previous) batch.delete(doc(db, "pocketInvites", previous.code));
+      batch.set(doc(db, "pocketInvites", code), {
         pocketId: pocket.id,
         ownerId: user.uid,
-        expiresAt: Timestamp.fromMillis(
-          Date.now() + 24 * 60 * 60 * 1000
-        ),
+        expiresAt: Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000),
         claimedBy: "",
       });
-
-      setInvitation({
-        code,
-        pocketName: pocket.name,
-        url: `${APP_URL}#join=${code}`,
-      });
+      await batch.commit();
+      setInvitations(old => ({...old, [pocket.id]: {
+        code, pocketId:pocket.id, url:`${APP_URL}#join=${code}`
+      }}));
     });
   }
 
@@ -232,7 +243,10 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
         sum + (row.fromId===target?row.amountMinor:0) - (row.toId===target?row.amountMinor:0),0);
       return expenseBalance + paidBalance !== 0;
     });
-    if (hasBalance || payments.some(row=>row.status==="pending" && (row.fromId===target || row.toId===target))) {
+    const hasUnsettledExpenses = pocketSettlementMode(pocket,payments)==="expense" &&
+      expenseObligations(rows,payments).some(item=>(item.fromId===target || item.toId===target) &&
+        (item.remainingMinor>0 || item.overpaidMinor>0));
+    if (hasBalance || hasUnsettledExpenses || payments.some(row=>row.status==="pending" && (row.fromId===target || row.toId===target))) {
       setError("Resolve outstanding balances and pending reimbursements first.");
       return;
     }
@@ -245,8 +259,74 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
     });
   }
 
-  async function copyInvitation() {
-    if (!invitation) return;
+  async function deletePocket(pocket: Pocket) {
+    if (busy || pocket.ownerId !== user.uid) return;
+    if (!pocket.deleting) {
+      const confirmed = window.prompt(
+        'Permanently delete "' + pocket.name + '"? All shared expenses, reimbursements and individual shares in members’ statistics will be removed. This cannot be undone. Personal expenses outside this pocket will remain. Type DELETE to confirm.'
+      );
+      if (confirmed !== "DELETE") return;
+    } else if (!window.confirm("Continue permanently deleting this pocket?")) return;
+
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const ref = doc(db, "pockets", pocket.id);
+      const current = await getDocFromServer(ref);
+      if (!current.exists()) {
+        setMessage("Pocket already deleted.");
+        return;
+      }
+      if (current.data().ownerId !== user.uid) throw new Error("Not pocket owner.");
+      // First lock the pocket against new expenses, edits, invitations and joins.
+      if (current.data().deleting !== true) {
+        await updateDoc(ref, { archived: true, deleting: true });
+      }
+      forgetInvitation(pocket.id);
+
+      // Delete child documents before deleting their parent.
+      for (const kind of ["expenses", "settlements"] as const) {
+        while (true) {
+          const snapshot = await getDocsFromServer(
+            query(collection(db, "pockets", pocket.id, kind), limit(10))
+          );
+          if (snapshot.empty) break;
+          const batch = writeBatch(db);
+          snapshot.docs.forEach(item => batch.delete(item.ref));
+          await batch.commit();
+        }
+      }
+
+      // Invitations are stored separately and only their owner can list them.
+      while (true) {
+        const snapshot = await getDocsFromServer(query(
+          collection(db, "pocketInvites"),
+          where("ownerId", "==", user.uid),
+          where("pocketId", "==", pocket.id),
+          limit(100)
+        ));
+        if (snapshot.empty) break;
+        const batch = writeBatch(db);
+        snapshot.docs.forEach(item => batch.delete(item.ref));
+        await batch.commit();
+      }
+
+      // A minimal permanent marker prevents re-creation of this pocket ID.
+      const finalBatch = writeBatch(db);
+      finalBatch.set(doc(db, "deletedPocketIds", pocket.id), { deletedAt: serverTimestamp() });
+      finalBatch.delete(ref);
+      await finalBatch.commit();
+      setMessage("Pocket permanently deleted.");
+    } catch (err) {
+      console.error(err);
+      setError("Deletion could not finish. Check your connection and permissions. If the pocket is marked as deleting, open Archived Pockets and choose Finish Deletion.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyInvitation(invitation: Invitation) {
 
     try {
       await navigator.clipboard.writeText(invitation.url);
@@ -256,23 +336,13 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
     }
   }
 
-  async function revokeInvitation() {
-    if (!invitation) return;
-
+  async function revokeInvitation(invitation: Invitation) {
     await perform(async () => {
       await deleteDoc(doc(db, "pocketInvites", invitation.code));
-      setInvitation(null);
+      forgetInvitation(invitation.pocketId);
       setMessage("Invitation revoked.");
     });
   }
-
-  const ownedPockets = pockets.filter(
-    pocket => pocket.ownerId === user.uid && !pocket.archived
-  );
-
-  const selectedInvitePocket =
-    ownedPockets.find(pocket => pocket.id === invitePocketId)
-    || ownedPockets[0];
 
   const activePockets = pockets.filter(
     pocket => !pocket.archived && !pocket.memberLeftAt?.[user.uid]
@@ -294,7 +364,9 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
     return (
       <div className="pocket-accordion-list">
 
-        {items.map(pocket => (
+        {items.map(pocket => {
+          const invitation = invitations[pocket.id];
+          return (
 
           <div className="pocket-list-card" key={pocket.id}>
 
@@ -309,7 +381,21 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
             <p className="pocket-caption">
               {activeMembers(pocket).length} active members
             </p>
+            {!pocket.archived && sharedData.settlements.some(item=>item.pocketId===pocket.id && item.toId===user.uid && item.status==="pending") &&
+              <p className="pocket-notice" role="status">Payment awaiting your confirmation</p>}
+            {pocket.deleting && <p className="pocket-notice" role="status">
+              Permanent deletion in progress. This pocket cannot be changed.
+            </p>}
 
+            <SharedPocketExpenses
+              pocket={pocket}
+              rows={sharedData.rows.filter(row => row.pocketId === pocket.id)}
+              settlements={sharedData.settlements.filter(row => row.pocketId === pocket.id)}
+              uid={user.uid}
+              ready={sharedData.ready}
+              defaultCurrency={defaultCurrency}
+              onSaved={onSaved}
+            >
             <details className="pocket-members">
 
               <summary>Members</summary>
@@ -325,37 +411,62 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
                   )}
                 </div>
               ))}
+              {pocket.ownerId === user.uid && !pocket.archived && !pocket.deleting && (
+                <div className="pocket-member-invite">
+                  {pocket.memberIds.length >= 20 ? <p className="pocket-caption">Member limit reached.</p> :
+                    <button className="redesign-button" type="button" disabled={busy}
+                      onClick={()=>void inviteMember(pocket)}>
+                      {invitation ? "Generate New Invitation" : "+ Add Member"}
+                    </button>}
+                  {invitation && (
+                    <div className="pocket-inline-invitation">
+                      <h3>Invite to {pocket.name}</h3>
+                      <div className="pocket-qr">
+                        <QRCodeCanvas value={invitation.url} size={216} marginSize={4}
+                          bgColor="#ffffff" fgColor="#000000" />
+                      </div>
+                      <p className="pocket-caption">Single-use invitation. Valid for 24 hours. A new invitation replaces the previous code.</p>
+                      <input className="pocket-invite-link" value={invitation.url}
+                        aria-label="Invitation link" readOnly onFocus={e=>e.target.select()} />
+                      <div className="pocket-actions">
+                        <button className="redesign-button" type="button"
+                          onClick={()=>void copyInvitation(invitation)}>Copy Link</button>
+                        <button className="redesign-button" type="button" disabled={busy}
+                          onClick={()=>void revokeInvitation(invitation)}>Revoke Invitation</button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
             </details>
-
-            <SharedPocketExpenses
-              pocket={pocket}
-              rows={sharedData.rows.filter(row => row.pocketId === pocket.id)}
-              settlements={sharedData.settlements.filter(row => row.pocketId === pocket.id)}
-              uid={user.uid}
-              ready={sharedData.ready}
-              defaultCurrency={defaultCurrency}
-              onSaved={onSaved}
-            />
+            </SharedPocketExpenses>
 
             {!pocket.archived && pocket.ownerId !== user.uid && !pocket.memberLeftAt?.[user.uid] && (
               <button className="redesign-button pocket-archive-button" type="button" disabled={busy || !sharedData.ready}
                 onClick={()=>void leaveMember(pocket,user.uid)}>Leave Pocket</button>
             )}
             {pocket.ownerId === user.uid && (
-              <button
-                className="redesign-button pocket-archive-button"
-                type="button"
-                disabled={busy}
-                onClick={() => void archivePocket(pocket)}
-              >
-                {pocket.archived ? "Restore Pocket" : "Archive Pocket"}
-              </button>
+              <div className="pocket-management-actions">
+                {!pocket.deleting && <button
+                  className="redesign-button pocket-archive-button"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void archivePocket(pocket)}
+                >
+                  {pocket.archived ? "Restore Pocket" : "Archive Pocket"}
+                </button>}
+                <button className="delete-button pocket-delete-button" type="button"
+                  disabled={busy} onClick={() => void deletePocket(pocket)}>
+                  {busy ? "Please wait..." : pocket.deleting ? "Finish Deletion" : "Delete Pocket"}
+                </button>
+              </div>
             )}
 
           </div>
 
-        ))}
+          );
+        })}
 
       </div>
     );
@@ -371,7 +482,6 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
         <summary>
 
           <span>Shared Pockets</span>
-          <span className="pocket-chevron" aria-hidden="true"/>
 
         </summary>
 
@@ -402,118 +512,6 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
 
           </form>
 
-          <div className="pocket-divider"/>
-
-          <h3>Invite Member</h3>
-
-          {ownedPockets.length === 0 ? (
-
-            <p className="pocket-caption">
-              Create a pocket to invite members.
-            </p>
-
-          ) : (
-
-            <div className="pocket-invite-controls">
-
-              <label htmlFor="invite-pocket">
-                Select Pocket
-              </label>
-
-              <select
-                id="invite-pocket"
-                value={selectedInvitePocket?.id || ""}
-                onChange={e => setInvitePocketId(e.target.value)}
-                disabled={busy}
-              >
-
-                {ownedPockets.map(pocket => (
-                  <option key={pocket.id} value={pocket.id}>
-                    {pocket.name}
-                  </option>
-                ))}
-
-              </select>
-
-              <button
-                className="redesign-button"
-                type="button"
-                disabled={busy || !selectedInvitePocket}
-                onClick={() => {
-                  if (selectedInvitePocket) {
-                    void inviteMember(selectedInvitePocket);
-                  }
-                }}
-              >
-                Generate QR Invitation
-              </button>
-
-            </div>
-
-          )}
-
-          {invitation && (
-
-            <div className="pocket-inline-invitation">
-
-              <h3>{invitation.pocketName}</h3>
-
-              <div className="pocket-qr">
-
-                <QRCodeCanvas
-                  value={invitation.url}
-                  size={216}
-                  marginSize={4}
-                  bgColor="#ffffff"
-                  fgColor="#000000"
-                />
-
-              </div>
-
-              <p className="pocket-caption">
-                Single-use invitation. Valid for 24 hours.
-              </p>
-
-              <input
-                className="pocket-invite-link"
-                value={invitation.url}
-                aria-label="Invitation link"
-                readOnly
-                onFocus={e => e.target.select()}
-              />
-
-              <button
-                className="redesign-button"
-                type="button"
-                onClick={() => void copyInvitation()}
-              >
-                Copy Invitation Link
-              </button>
-
-              <div className="pocket-actions">
-
-                <button
-                  className="redesign-button"
-                  type="button"
-                  onClick={() => setInvitation(null)}
-                >
-                  Close
-                </button>
-
-                <button
-                  className="redesign-button"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void revokeInvitation()}
-                >
-                  Revoke Invitation
-                </button>
-
-              </div>
-
-            </div>
-
-          )}
 
         </div>
 
@@ -529,7 +527,6 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
         <summary>
 
           <span>Join a Pocket</span>
-          <span className="pocket-chevron" aria-hidden="true"/>
 
         </summary>
 
@@ -575,8 +572,10 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
 
         <summary>
 
-          <span>My Pockets ({activePockets.length})</span>
-          <span className="pocket-chevron" aria-hidden="true"/>
+          <span>My Pockets ({activePockets.length})
+            {sharedData.settlements.some(item=>item.toId===user.uid && item.status==="pending" && activePockets.some(p=>p.id===item.pocketId)) &&
+              <small className="pocket-confirmation-label">Payment to confirm</small>}
+          </span>
 
         </summary>
 
@@ -593,7 +592,6 @@ export default function Pockets({ user, sharedData, defaultCurrency, onSaved }: 
         <summary>
 
           <span>Archived Pockets ({archivedPockets.length})</span>
-          <span className="pocket-chevron" aria-hidden="true"/>
 
         </summary>
 

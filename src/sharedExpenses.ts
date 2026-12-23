@@ -9,6 +9,8 @@ export type Pocket = {
   memberIds: string[];
   memberNames: Record<string, string>;
   archived: boolean;
+  deleting?: boolean;
+  settlementMode?: "net" | "expense";
   memberLeftAt?: Record<string, Timestamp>;
 };
 
@@ -25,6 +27,7 @@ export type SharedExpense = {
   createdBy: string;
   splitMode?: SplitMode;
   splitValues?: number[];
+  settlementLocked?: boolean;
 };
 
 export type SplitMode = "Equal" | "Custom" | "Percentage";
@@ -38,6 +41,7 @@ export type Settlement = {
   toId: string;
   date: string;
   status: "pending" | "confirmed" | "rejected" | "cancelled";
+  expenseId?: string;
 };
 
 export function activeMembers(pocket: Pocket) {
@@ -116,7 +120,7 @@ export function readSharedRow(id: string, pocketId: string, item: Record<string,
   if (!validSplit(amount,ids as string[],mode,values)) return null;
   return { id, pocketId, amountMinor: amount, currency: item.currency,
     category: item.category, description: item.description, date: item.date,
-    payerId: item.payerId, participantIds: ids as string[], createdBy: item.createdBy, splitMode: mode, splitValues: values };
+    payerId: item.payerId, participantIds: ids as string[], createdBy: item.createdBy, splitMode: mode, splitValues: values, settlementLocked: item.settlementLocked === true };
 }
 
 export function readSettlement(id: string,pocketId: string,item: Record<string,unknown>): Settlement | null {
@@ -126,5 +130,44 @@ export function readSettlement(id: string,pocketId: string,item: Record<string,u
       typeof item.date !== "string" || !validSharedDate(item.date) ||
       !["pending","confirmed","rejected","cancelled"].includes(String(item.status))) return null;
   return {id,pocketId,amountMinor:item.amountMinor,currency:item.currency,
-    fromId:item.fromId,toId:item.toId,date:item.date,status:item.status as Settlement["status"]};
+    fromId:item.fromId,toId:item.toId,date:item.date,status:item.status as Settlement["status"],
+    expenseId:typeof item.expenseId==="string" && item.expenseId ? item.expenseId : undefined};
+}
+
+export function pocketSettlementMode(pocket: Pocket, settlements: Settlement[]): "net" | "expense" {
+  return pocket.settlementMode || (settlements.some(item=>!item.expenseId) || Object.keys(pocket.memberLeftAt || {}).length>0 ? "net" : "expense");
+}
+
+export function expenseObligations(rows:SharedExpense[],settlements:Settlement[]) {
+  return rows.flatMap(row=>row.participantIds.filter(id=>id!==row.payerId).flatMap(fromId=>{
+    const share=shareMinor(row,fromId);
+    if(share<=0) return [];
+    const matching=settlements.filter(item=>item.expenseId===row.id && item.currency===row.currency && item.fromId===fromId && item.toId===row.payerId);
+    const paidMinor=matching.filter(item=>item.status==="confirmed").reduce((sum,item)=>sum+item.amountMinor,0);
+    const pendingMinor=matching.filter(item=>item.status==="pending").reduce((sum,item)=>sum+item.amountMinor,0);
+    return [{
+      expenseId:row.id, fromId,toId:row.payerId,currency:row.currency, shareMinor:share,
+      paidMinor,pendingMinor,remainingMinor:Math.max(0,share-paidMinor),
+      amountMinor:Math.max(0,share-paidMinor-pendingMinor),
+      overpaidMinor:Math.max(0,paidMinor-share)
+    }];
+  }));
+}
+
+// All figures are from the signed-in member's perspective, never a counterparty's.
+export function personalSettlementTotals(
+  rows:SharedExpense[], settlements:Settlement[], obligations:ReturnType<typeof expenseObligations>,
+  uid:string,currency:SharedCurrency, mode:"net"|"expense"
+) {
+  const personal = settlements.filter(item=>item.currency===currency && (item.fromId===uid || item.toId===uid));
+  const sum = (status:Settlement["status"],side:"fromId"|"toId") => personal
+    .filter(item=>item.status===status && item[side]===uid).reduce((total,item)=>total+item.amountMinor,0);
+  const sent=sum("confirmed","fromId"), received=sum("confirmed","toId");
+  const pendingSent=sum("pending","fromId"), pendingReceived=sum("pending","toId");
+  const ownRows=rows.filter(row=>row.currency===currency);
+  const balance=ownRows.reduce((total,row)=>total+(row.payerId===uid?row.amountMinor:0)-shareMinor(row,uid),0)+sent-received;
+  const ownObligations=obligations.filter(item=>item.currency===currency && (item.fromId===uid || item.toId===uid));
+  const toPay=mode==="net"?Math.max(0,-balance-pendingSent):ownObligations.filter(item=>item.fromId===uid).reduce((total,item)=>total+item.amountMinor,0);
+  const toReceive=mode==="net"?Math.max(0,balance-pendingReceived):ownObligations.filter(item=>item.toId===uid).reduce((total,item)=>total+item.amountMinor,0);
+  return {sent,received,pendingSent,pendingReceived,toPay,toReceive};
 }
