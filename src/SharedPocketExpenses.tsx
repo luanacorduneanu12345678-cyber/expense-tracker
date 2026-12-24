@@ -24,6 +24,43 @@ type PaymentPlan = {
   expenseId?: string; shareMinor?: number; paidMinor?: number; pendingMinor?: number; remainingMinor?: number; overpaidMinor?: number;
 };
 
+// Group personal settlements by counterparty, direction and currency without
+// showing other members' balances. A confirmed settlement is counted once.
+function memberPaymentGroups(plans:PaymentPlan[], payments:Settlement[], uid:string, outgoing:boolean) {
+  type Group = { id:string; currency:SharedCurrency; plans:PaymentPlan[]; waiting:Settlement[]; paid:number; remaining:number };
+  const groups = new Map<string,Group>();
+  const direction=outgoing?"fromId":"toId";
+  const counterparty=outgoing?"toId":"fromId";
+  function group(id:string,currency:SharedCurrency) {
+    const key=JSON.stringify([id,currency]);
+    let value=groups.get(key);
+    if(!value) {
+      value={id,currency,plans:[],waiting:[],paid:0,remaining:0};
+      groups.set(key,value);
+    }
+    return value;
+  }
+  for(const plan of plans) {
+    if(plan[direction]!==uid) continue;
+    if(plan.amountMinor===0 && !(plan.overpaidMinor||0) && !(plan.remainingMinor||0)) continue;
+    const value=group(plan[counterparty],plan.currency);
+    value.plans.push(plan);
+    value.remaining+=outgoing?plan.amountMinor:(plan.remainingMinor??plan.amountMinor);
+  }
+  for(const payment of payments) {
+    if(payment[direction]!==uid || (payment.status!=="confirmed" && payment.status!=="pending")) continue;
+    const value=group(payment[counterparty],payment.currency);
+    if(payment.status==="confirmed") value.paid+=payment.amountMinor;
+    else {
+      value.waiting.push(payment);
+      // Expense plans already include pending incoming money in remainingMinor.
+      // Legacy net plans omit it, so add the pending amount only for legacy.
+      if(!outgoing && !payment.expenseId) value.remaining+=payment.amountMinor;
+    }
+  }
+  return Array.from(groups.values());
+}
+
 type Draft = {
   amount: string;
   currency: SharedCurrency;
@@ -384,25 +421,23 @@ export default function SharedPocketExpenses({ pocket, rows, settlements, uid, r
 
         {([true,false] as const).map(outgoing=>{
           const direction = outgoing ? "fromId" : "toId";
-          const suggestions=myPlans.filter(item=>item[direction]===uid && (item.amountMinor>0 || (item.overpaidMinor||0)>0));
-          const waiting=pendingForMe.filter(item=>item[direction]===uid);
-          const history=myPayments.filter(item=>item[direction]===uid && item.status!=="pending").sort((a,b)=>b.date.localeCompare(a.date));
+          const groups=memberPaymentGroups(myPlans,myPayments,uid,outgoing)
+            .sort((a,b)=>a.currency.localeCompare(b.currency)||label(a.id).localeCompare(label(b.id)));
+          const waiting=groups.flatMap(group=>group.waiting);
           function paymentCard(suggestion:PaymentPlan) {
             const currency=suggestion.currency;
             const outgoing=suggestion.fromId===uid;
             const counterpart=outgoing?suggestion.toId:suggestion.fromId;
             return <details className="pocket-payment-card" key={currency+":"+(suggestion.expenseId||"net")+":"+suggestion.fromId+":"+suggestion.toId}>
               <summary><span className="pocket-list-heading">
-                <strong>{label(counterpart)}</strong>
+                <strong>{billName(suggestion.expenseId)}</strong>
                 <strong>{moneyMinor(suggestion.amountMinor,currency)}</strong>
               </span></summary>
-              <p className="pocket-caption">{billName(suggestion.expenseId)}</p>
               {suggestion.expenseId && <dl className="personal-settlement-totals">
-                <dt>{outgoing?"Your original debt":"Originally owed to you"}</dt><dd>{moneyMinor(suggestion.shareMinor||0,currency)}</dd>
-                <dt>{outgoing?"You paid (confirmed)":"You received (confirmed)"}</dt><dd>{moneyMinor(suggestion.paidMinor||0,currency)}</dd>
-                {(suggestion.pendingMinor||0)>0 && <><dt>Awaiting confirmation</dt><dd>{moneyMinor(suggestion.pendingMinor||0,currency)}</dd></>}
+                <dt>Total Paid</dt><dd>{moneyMinor(suggestion.paidMinor||0,currency)}</dd>
+                <dt>Remaining</dt><dd>{moneyMinor(suggestion.amountMinor,currency)}</dd>
               </dl>}
-              {(suggestion.overpaidMinor||0)>0 && <p className="pocket-notice">Confirmed payments exceed this share by {moneyMinor(suggestion.overpaidMinor||0,currency)}. Review your payment history.</p>}
+              {(suggestion.overpaidMinor||0)>0 && <p className="pocket-notice">Confirmed payments exceed this share by {moneyMinor(suggestion.overpaidMinor||0,currency)}. Check the recorded payments.</p>}
               {suggestion.amountMinor>0 && !readonly && !modeConflict && members.includes(counterpart) && outgoing &&
                 <button className="redesign-button" type="button" disabled={busy} onClick={()=>choosePayment(suggestion)}>Mark as Paid</button>}
               {suggestion.amountMinor>0 && !readonly && !modeConflict && members.includes(counterpart) && outgoing && counterpart===settleTo && currency===settleCurrency && (suggestion.expenseId||"")===settleExpenseId &&
@@ -420,20 +455,36 @@ export default function SharedPocketExpenses({ pocket, rows, settlements, uid, r
           const unavailable=currencies.some(currency=>{
             const personal=personalSettlementTotals(rows,myPayments,myObligations,uid,currency,settlementMode);
             const expected=outgoing?personal.toPay:personal.toReceive;
-            const suggested=suggestions.filter(item=>item.currency===currency).reduce((sum,item)=>sum+item.amountMinor,0);
+            const suggested=groups.filter(group=>group.currency===currency).flatMap(group=>group.plans)
+              .reduce((sum,item)=>sum+item.amountMinor,0);
             return expected>suggested;
           });
           return <details key={direction} className="pocket-members">
             <summary><span>{outgoing?"Payments to Make":"Payments to Receive"}
               {waiting.length>0 && <small className="pocket-confirmation-label">{outgoing?"Awaiting confirmation":"Payment to confirm"}</small>}
             </span></summary>
-            {waiting.map(item=><details key={"pending:"+item.id} className="pocket-payment-card">
+            {groups.map(group=>{
+              const active=group.plans.filter(item=>item.amountMinor>0 || (item.overpaidMinor||0)>0);
+              const pendingTotal=group.waiting.reduce((sum,item)=>sum+item.amountMinor,0);
+              const key=JSON.stringify([group.id,group.currency]);
+              const groupSummary=<>
+                <span className="pocket-list-heading"><strong>{label(group.id)}</strong><strong>{group.currency}</strong></span>
+                <span className="personal-settlement-summary">
+                  <span><small>Total Paid: <strong>{moneyMinor(group.paid,group.currency)}</strong></small></span>
+                  <span><small>Remaining: <strong>{moneyMinor(group.remaining,group.currency)}</strong></small></span>
+                </span>
+                {pendingTotal>0 && <small className="pocket-confirmation-label">{moneyMinor(pendingTotal,group.currency)} · Awaiting confirmation</small>}
+              </>;
+              if(!active.length && !group.waiting.length) return <div key={key} className="pocket-payment-card">{groupSummary}</div>;
+              return <details key={key} className="pocket-payment-card">
+                <summary><span>{groupSummary}</span></summary>
+            {group.waiting.map(item=><details key={"pending:"+item.id} className="pocket-payment-card">
               <summary><span className="pocket-list-heading">
-                <strong>{label(outgoing?item.toId:item.fromId)}</strong>
+                <strong>{billName(item.expenseId)}</strong>
                 <strong>{moneyMinor(item.amountMinor,item.currency)}</strong>
                 <small className="pocket-confirmation-label">{outgoing?"Awaiting confirmation":"Confirm receipt"}</small>
               </span></summary>
-              <p className="pocket-caption">{billName(item.expenseId)} · {item.date}</p>
+              <p className="pocket-caption">{item.date}</p>
               {!readonly && members.includes(item.fromId) && members.includes(item.toId) && <div className="pocket-actions">
                 {!outgoing ? <>
                   <button type="button" className="redesign-button" disabled={busy} onClick={()=>void resolveSettlement(item,"confirmed")}>Confirm Received</button>
@@ -441,20 +492,11 @@ export default function SharedPocketExpenses({ pocket, rows, settlements, uid, r
                 </> : <button type="button" className="delete-button" disabled={busy} onClick={()=>void resolveSettlement(item,"cancelled")}>Cancel Request</button>}
               </div>}
             </details>)}
-            {suggestions.map(paymentCard)}
-            {unavailable && <p className="pocket-caption">An outstanding balance has no available payment suggestion. Review your payment history.</p>}
-            {!suggestions.length && !waiting.length && !unavailable && <p className="pocket-caption">No outstanding payments.</p>}
-            {history.length>0 && <details className="pocket-members">
-              <summary>Payment History</summary>
-              {history.map(item=><details key={item.id} className="pocket-payment-card">
-                <summary><span className="pocket-list-heading">
-                  <strong>{label(outgoing?item.toId:item.fromId)}</strong>
-                  <strong>{moneyMinor(item.amountMinor,item.currency)}</strong>
-                </span></summary>
-                <p className="pocket-caption">{billName(item.expenseId)} · {item.date}</p>
-                <p className="pocket-caption">{item.status==="confirmed"?(outgoing?"Paid · Confirmed":"Received · Confirmed"):item.status==="rejected"?"Rejected":"Cancelled"}</p>
-              </details>)}
-            </details>}
+                {active.map(paymentCard)}
+              </details>;
+            })}
+            {unavailable && <p className="pocket-caption">An outstanding balance has no available payment suggestion.</p>}
+            {!groups.length && !unavailable && <p className="pocket-caption">No outstanding payments.</p>}
           </details>;
         })}
         </>}
